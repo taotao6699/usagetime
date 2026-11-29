@@ -27,6 +27,27 @@ class StorageSafetyTest{
   }
  }
  private fun backup(pkg:String,start:Long)="""{"format":"usagetime-backup","version":1,"intervals":[{"app":"$pkg","start":$start,"end":${start+1000}}]}"""
+ @Test fun backgroundReleaseReopensReportsAndLoadsOnlyRequestedSavedLabels() = runBlocking {
+     fixture { store, name ->
+         val labels = (0..404).map { dev.usagetime.app.data.SavedApp("fixture.$it", "Saved $it") }
+         val db = androidx.room.Room.databaseBuilder(context, dev.usagetime.app.data.UsageDatabase::class.java, name).build()
+         try { db.usage().apps(labels) } finally { db.close() }
+         store.warmLabels(labels.take(401).map { it.app })
+         assertEquals("Saved 400", store.cachedLabel("fixture.400"))
+         assertNull(store.cachedLabel("fixture.404"))
+
+         val window = Window(0, 5000)
+         suspend fun report() = store.aggregateLegacy(window, java.time.ZoneId.of("UTC"), dev.usagetime.core.Grain.DAY, null)
+         val first = report()
+         store.releaseBackgroundMemory { false }
+         assertSame(first, report())
+         store.releaseBackgroundMemory { true }
+         assertEquals(0, store.reportCacheStats().entries)
+         assertEquals(first, report())
+         store.warmLabels(listOf("fixture.404"))
+         assertEquals("Saved 404", store.cachedLabel("fixture.404"))
+     }
+ }
  @Test fun cachedLegacyReportInvalidatesOnImportRestoreAndUndo()=runBlocking{fixture{store,_->
   val w=Window(0,5000);val z=java.time.ZoneId.of("UTC")
   suspend fun report()=store.aggregateLegacy(w,z,dev.usagetime.core.Grain.DAY,null)

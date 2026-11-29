@@ -163,6 +163,7 @@ class UsageModel(application:Application,val store:dev.usagetime.app.data.UsageS
     }
     fun enableRecording(value:Boolean){recording=value;store.recording=value;if(value)refresh()}
     fun label(pkg:String):String{labelTick;return demoNames[pkg]?:store.cachedLabel(pkg)?:pkg.substringAfterLast('.')}
+    fun releaseIconCache() { iconCache.evictAll(); missingIcons.evictAll() }
     fun cachedIcon(pkg:String)=iconCache[pkg]?.bitmap
     suspend fun loadIcon(pkg:String)=withContext(Dispatchers.IO){
         iconCache[pkg]?.bitmap?.let{return@withContext it}
@@ -288,7 +289,7 @@ class UsageModel(application:Application,val store:dev.usagetime.app.data.UsageS
     private suspend fun resolveLabels(apps:Set<String>){
         val missing=apps.filter{store.cachedLabel(it)==null}
         if(missing.isEmpty())return
-        try{store.ensureNamesLoaded()}
+        try{store.warmLabels(missing)}
         catch(cancelled:CancellationException){throw cancelled}
         catch(_:Exception){} // Unavailable stored names still have a package-manager fallback.
         for(pkg in missing)if(store.cachedLabel(pkg)==null)store.warmLabel(pkg)

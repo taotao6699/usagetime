@@ -1,6 +1,7 @@
 package dev.usagetime.app.sync
 
 import android.content.Context
+import dev.usagetime.app.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -40,6 +41,34 @@ internal object ApkDownloader {
             .build()
     }
 
+    private var cacheChecked = false
+
+    // The updater runs in one app process. Both startup and the first download enter here
+    // before a new .part file can be created, so orphan removal cannot race a live download.
+    @Synchronized
+    @Suppress("DEPRECATION")
+    fun clearObsoleteDownloads(context: Context) {
+        if (cacheChecked) return
+        val directory = File(context.cacheDir, "updates")
+        for (file in directory.listFiles().orEmpty()) {
+            if (!file.isFile) continue
+            if (file.name.startsWith("update-") && file.name.endsWith(".part")) {
+                file.delete()
+            } else if (file.extension.equals("apk", ignoreCase = true)) {
+                val archive = try {
+                    context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
+                } catch (_: RuntimeException) {
+                    // A malformed or unreadable cached file must not interrupt startup or an update.
+                    null
+                }
+                if (archive?.packageName == context.packageName && archive.longVersionCode <= BuildConfig.VERSION_CODE) {
+                    file.delete()
+                }
+            }
+        }
+        cacheChecked = true
+    }
+
     fun client(): OkHttpClient = defaultClient
 
     fun targetFile(context: Context, apkName: String?, versionName: String): File {
@@ -70,7 +99,10 @@ internal object ApkDownloader {
         }
         val candidates = UpdateMirrors.downloadCandidates(source, mode)
             .filter { (_, url) -> UpdateMirrors.isAllowedDownloadUrl(url) }
-        val target = targetFile(context, release.apkName, release.versionName)
+        val target = withContext(Dispatchers.IO) {
+            clearObsoleteDownloads(context)
+            targetFile(context, release.apkName, release.versionName)
+        }
         return downloadTo(target, candidates, release.apkSizeBytes, client, expectedSha256, onState)
     }
 

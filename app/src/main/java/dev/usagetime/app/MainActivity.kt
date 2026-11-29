@@ -96,6 +96,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        (application as UsageTimeApplication).activityVisible()
+    }
+
     override fun onResume() {
         super.onResume()
         observe(Signal.RESUME)
@@ -196,6 +201,7 @@ fun UsageApp(model: UsageModel = viewModel(), widgetNavigation: WidgetNavigation
         // Adding the observer to an already resumed Activity delivers the initial ON_RESUME too.
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) model.refreshOnResume()
+            if (event == Lifecycle.Event.ON_STOP) model.releaseIconCache()
         }
         lifecycle.lifecycle.addObserver(observer)
         onDispose { lifecycle.lifecycle.removeObserver(observer) }

@@ -176,10 +176,7 @@ object WidgetUpdater {
                 lastCollected = store.last(), permitted = store.permitted()
             )
             if (needsNames) {
-                store.ensureNamesLoaded()
-                snapshot.today.apps.forEach { app ->
-                    if (store.cachedLabel(app.app) == null) store.warmLabel(app.app)
-                }
+                store.warmLabels(snapshot.today.apps.map { it.app })
             }
             targets.forEach { (style, ids) ->
                 ids.forEach { id ->

@@ -10,8 +10,8 @@ android {
         applicationId = "dev.usagetime.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 50
-        versionName = "0.4.21"
+        versionCode = 53
+        versionName = "0.4.24"
         val currentVersion = requireNotNull(versionName)
         val updateNotes = providers.fileContents(rootProject.layout.projectDirectory.file("CHANGELOG.md"))
             .asText.get().lineSequence()
@@ -53,6 +53,8 @@ android {
         localeFilters += listOf("zh-rCN", "zh-rHK", "zh-rTW", "en")
     }
     packaging {
+        // Compress all ABI variants in the universal APK. Android extracts the device ABI at install.
+        jniLibs.useLegacyPackaging = true
         resources.excludes += listOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/**/LICENSE.txt")
     }
     buildTypes {

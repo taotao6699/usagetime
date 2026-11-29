@@ -98,6 +98,8 @@ class ReportQualityEquivalenceTest {
             cell("z", Evidence.CONFIRMED, 50), cell("pending", Evidence.UNKNOWN, 0, 23),
             cell(null, Evidence.CONFIRMED, 0, 19))
         val variants = listOf(emptyList(), attributed,
+            listOf(cell("a", Evidence.UNKNOWN, 0, 7), cell("a", Evidence.CONFIRMED, 50),
+                cell("z", Evidence.INFERRED, 100), cell("a", Evidence.INFERRED, 100)),
             attributed + cell(DailyMetrics.SUMMARY, Evidence.UNKNOWN, 0, 12),
             attributed + cell(DailyMetrics.SUMMARY, Evidence.UNKNOWN, 100, 12) +
                 cell(DailyMetrics.SUMMARY, Evidence.UNKNOWN, 200, 13) +
@@ -111,7 +113,7 @@ class ReportQualityEquivalenceTest {
                 DailyMetrics.monthReport(cells, window, zone, app, 0, include))
             cases += 2
         }
-        assertEquals(64, cases)
+        assertEquals(80, cases)
         println("PHASE7_EDGE_REPORT_MATRIX=$cases")
     }
     @Test fun tenYearsOfSyntheticCellsKeepEveryFieldAndRanking() {

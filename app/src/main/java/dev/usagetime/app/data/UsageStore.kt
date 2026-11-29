@@ -51,6 +51,7 @@ interface UsageDao {
     @Query("SELECT MIN(value) FROM (SELECT MIN(start) AS value FROM coverage UNION ALL SELECT MIN(start) AS value FROM intervals)") suspend fun first():Long?
     @Query("SELECT * FROM cursor WHERE id=0") suspend fun cursor():Cursor?
     @Query("SELECT * FROM apps") suspend fun apps():List<SavedApp>
+    @Query("SELECT * FROM apps WHERE app IN (:packages)") suspend fun appsByPackage(packages:List<String>):List<SavedApp>
     @Insert(onConflict=OnConflictStrategy.IGNORE) suspend fun intervals(values:List<SavedInterval>)
     @Insert(onConflict=OnConflictStrategy.IGNORE) suspend fun coverage(values:List<SavedCoverage>)
     @Query("UPDATE coverage SET reliable=1 WHERE start=:start AND `end`=:end") suspend fun upgradeCoverage(start:Long,end:Long)
@@ -140,9 +141,8 @@ class UsageStore(private val context:Context,databaseName:String="usage-history.
     private fun persistWatermark(){preferences.edit(commit=true){putString("sync-watermark",watermark.encode())}}
     internal fun syncWatermark():SyncWatermarkSnapshot=watermark.snapshot()
     internal fun dirtyFrom(sinceSeq:Long):Long?=watermark.dirtyFrom(sinceSeq)
-    private val names=ConcurrentHashMap<String,String>()
-    private val persistedApps=ConcurrentHashMap<String,String>()
-    private var namesLoaded=false
+    private data class AppLabel(val value: String, val saved: Boolean)
+    private val names = ConcurrentHashMap<String, AppLabel>()
     private var hasKnownSnapshot=false
     private var knownNoLegacy:Boolean?=null
     private var cachedHomes:Set<String>?=null
@@ -219,6 +219,30 @@ class UsageStore(private val context:Context,databaseName:String="usage-history.
             result
         }finally{database=openDatabase(databaseFile.name)}
     }
+    /** SQLite reuses freed pages but may keep them in the main file after history/cache pruning. */
+    private suspend fun snapshotAndReclaimSpace(force: Boolean) {
+        if (snapshotInsideLock(force) == null) return
+        val minFree = 8L * 1024 * 1024
+        if (databaseFile.length() < minFree) return
+        try {
+            val db = database.openHelper.writableDatabase
+            fun pragma(sql: String): Long = db.query(sql).use { cursor ->
+                check(cursor.moveToFirst())
+                cursor.getLong(0)
+            }
+            val pageBytes = pragma("PRAGMA page_size")
+            val freeBytes = pragma("PRAGMA freelist_count") * pageBytes
+            val totalBytes = pragma("PRAGMA page_count") * pageBytes
+            // VACUUM rewrites the database and can temporarily need twice its size.
+            if (freeBytes < minFree || freeBytes < totalBytes / 4 ||
+                StatFs(context.filesDir.absolutePath).availableBytes - LocalRecovery.RESERVE < 2 * totalBytes) return
+            db.execSQL("VACUUM")
+            pragma("PRAGMA wal_checkpoint(TRUNCATE)")
+        } catch (e: android.database.sqlite.SQLiteException) {
+            preferences.edit { putString("safety-warning", "安全副本已保存，暂未压实数据库：${e.message}") }
+        }
+    }
+
     private suspend fun archiveBeforeCleanup(now:Long,zone:ZoneId){
         val state=dualHistory.state()
         // Never rebuild pre-floor summaries under another timezone after compaction deleted raw detail.
@@ -268,11 +292,11 @@ class UsageStore(private val context:Context,databaseName:String="usage-history.
             // A snapshot checkpoints, closes and gzips the whole database under the caller's mutex.
             // Interactive collection skips it so opening the app never waits for a 50 MiB copy;
             // the six-hourly background worker still creates it on the usual 12-hour cadence.
-            snapshot={if(allowSnapshot)snapshotInsideLock(force);Unit},
+            snapshot={if(allowSnapshot)snapshotAndReclaimSpace(force)},
             warning={e->preferences.edit { putString("safety-warning","安全副本尚未更新：${e.message}") }}
         )
     }
-    suspend fun createSafetyCopy():String=withContext(Dispatchers.IO){mutex.withLock{snapshotInsideLock(true);"已创建并校验本机安全副本"}}
+    suspend fun createSafetyCopy():String=withContext(Dispatchers.IO){mutex.withLock{snapshotAndReclaimSpace(true);"已创建并校验本机安全副本"}}
     private fun validateCandidate(file:File){
         // Never let Room turn an empty/unversioned candidate into an apparently healthy new DB.
         android.database.sqlite.SQLiteDatabase.openDatabase(file.absolutePath,null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY,android.database.DatabaseErrorHandler{throw android.database.sqlite.SQLiteDatabaseCorruptException("恢复候选损坏，原文件保留")}).use{raw->
@@ -304,8 +328,6 @@ class UsageStore(private val context:Context,databaseName:String="usage-history.
             }
             if(missingGuard.exists()){require(missingGuard.delete()){ "无法解除数据库缺失保护" };syncFolder(databaseFile.parentFile!!)}
             names.clear()
-            persistedApps.clear()
-            namesLoaded=false
             hasKnownSnapshot=false
             knownNoLegacy=null
         }finally{database=openDatabase(databaseFile.name)}
@@ -316,6 +338,17 @@ class UsageStore(private val context:Context,databaseName:String="usage-history.
         publishReportRevision()
         "已恢复安全副本；恢复前数据库已保留，校验正常时可以撤销"
     }}
+    suspend fun releaseBackgroundMemory(stillHidden: () -> Boolean) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            if (!stillHidden()) return@withLock
+            clearReportCache()
+            openedDatabase?.close()
+            openedDatabase = null
+            android.database.sqlite.SQLiteDatabase.releaseMemory()
+            Unit
+        }
+    }
+
     suspend fun close()=withContext(Dispatchers.IO){mutex.withLock{database.close()}}
     var recording:Boolean
         get()=preferences.getBoolean("recording",true)
@@ -668,19 +701,38 @@ class UsageStore(private val context:Context,databaseName:String="usage-history.
             dual.events(listOf(own,DualCodec.event(now,screen,source=EvidenceSource.OWN_WINDOW,zone=zone),DualCodec.event(now,lock,source=EvidenceSource.OWN_WINDOW,zone=zone)));markReplayDirty(now)
         }
     }}
-    fun label(pkg:String):String=names.getOrPut(pkg){
-        runCatching{context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(pkg,0)).toString()}.getOrDefault(pkg.substringAfterLast('.'))
-    }
-    private suspend fun ensureNamesLoadedInsideLock(){
-        if(!namesLoaded){
-            dao.apps().forEach{names.putIfAbsent(it.app,it.label);persistedApps[it.app]=it.label}
-            namesLoaded=true
+    private fun label(pkg: String): String = names.getOrPut(pkg) {
+        val manager = context.packageManager
+        val resolved = runCatching { manager.getApplicationLabel(manager.getApplicationInfo(pkg, 0)).toString() }
+            .getOrDefault(pkg.substringAfterLast('.'))
+        AppLabel(resolved, saved = false)
+    }.value
+
+    // SQLite on older Android releases limits the number of bound parameters.
+    private suspend fun loadSavedLabels(packages: List<String>) {
+        for (batch in packages.chunked(400)) {
+            for (row in dao.appsByPackage(batch)) names[row.app] = AppLabel(row.label, saved = true)
         }
     }
-    suspend fun loadNames()=withContext(Dispatchers.IO){mutex.withLock{dao.apps().forEach{names[it.app]=it.label;persistedApps[it.app]=it.label};namesLoaded=true}}
-    suspend fun ensureNamesLoaded()=withContext(Dispatchers.IO){mutex.withLock{ensureNamesLoadedInsideLock()}}
-    fun cachedLabel(pkg:String)=names[pkg]
-    suspend fun warmLabel(pkg:String)=withContext(Dispatchers.IO){label(pkg)}
+
+    suspend fun warmLabels(packages: Collection<String>) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val missing = packages.filterNot(names::containsKey)
+            loadSavedLabels(missing)
+            for (pkg in missing) label(pkg)
+        }
+    }
+
+    suspend fun loadNames() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val requested = names.keys.toList()
+            names.clear()
+            loadSavedLabels(requested)
+        }
+    }
+
+    fun cachedLabel(pkg: String) = names[pkg]?.value
+    suspend fun warmLabel(pkg: String) = withContext(Dispatchers.IO) { mutex.withLock { label(pkg) } }
     private fun platformEvents(from:Long,until:Long,zone:String):Sequence<StoredEvent>{
         testQuery?.let{return it(from,until,zone)}
         return sequence{
@@ -800,11 +852,9 @@ class UsageStore(private val context:Context,databaseName:String="usage-history.
         collectPhaseListener?.invoke("raw-saved")
         var toPersist=emptyList<SavedApp>()
         if(observedApps.isNotEmpty()){
-            ensureNamesLoadedInsideLock()
-            toPersist=observedApps.mapNotNull{pkg->
-                val resolved=label(pkg)
-                if(persistedApps[pkg]!=resolved)SavedApp(pkg,resolved)else null
-            }
+            val unchecked = observedApps.filter { names[it]?.saved != true }
+            loadSavedLabels(unchecked)
+            toPersist = unchecked.filter { names[it]?.saved != true }.map { SavedApp(it, label(it)) }
         }
         val modifiedFrom=try{
             // Phase B: replay saved evidence and rebuild layered summaries; failure leaves raw events saved for local retry.
@@ -823,7 +873,7 @@ class UsageStore(private val context:Context,databaseName:String="usage-history.
             throw SyncUnavailable("原始事件已保存，统计将在下次补记时继续：${e.message?:e.javaClass.simpleName}")
         }
         if(toPersist.isNotEmpty()){
-            toPersist.forEach{persistedApps[it.app]=it.label}
+            toPersist.forEach { names[it.app] = AppLabel(it.label, saved = true) }
             watermark.bumpLabels()
         }
         // A replay that wrote no slice leaves every derived table exactly as the last commit left it,
@@ -1080,8 +1130,6 @@ class UsageStore(private val context:Context,databaseName:String="usage-history.
         raw.execSQL("DELETE FROM incoming_days");raw.execSQL("DELETE FROM incoming_seals")
         dual.deleteDaysFrom(0);dual.deleteHoursFrom(0);dual.deleteMonthsFrom(0)
         names.clear()
-        persistedApps.clear()
-        namesLoaded=false
         knownNoLegacy=null
         log(System.currentTimeMillis(),"BACKUP_IMPORTED","$imported records; imported evidence cannot become locally confirmed; live checkpoints retained")
         imported

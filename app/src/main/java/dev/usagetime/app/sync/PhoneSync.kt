@@ -147,7 +147,6 @@ internal object PhoneSync {
             if (remoteMissing || republish) ensureDirs()
 
             val store = (context.applicationContext as UsageTimeApplication).store
-            store.ensureNamesLoaded()
             val syncWatermark = store.syncWatermark()
             val zone = ZoneId.systemDefault()
             val today = LocalDate.now(zone)
@@ -232,6 +231,7 @@ internal object PhoneSync {
                         val report = store.aggregate(Window(start, end), zone, Grain.DAY, metric, null, true)
                         val quality = report.quality
                         val apps = JSONArray()
+                        store.warmLabels(report.apps.map { it.app })
                         for (app in report.apps) {
                             val appQuality = report.appQuality[app.app]
                             val category = categories[app.app] ?: AppCategory.OTHER

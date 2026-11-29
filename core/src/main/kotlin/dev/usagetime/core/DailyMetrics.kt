@@ -77,54 +77,90 @@ object DailyMetrics {
         cells.groupBy{it.start}.toSortedMap().values.forEach{days.add(it)}
         return days.count()
     }
-    /** Hour-grain report built from per-hour stored cells; equals the slice-based build when rows are complete. */
-    fun hourReport(slotCells:List<Pair<Window,List<MetricDayCell>>>,window:Window,zone:ZoneId,app:String?,includeConfirmed:Boolean=true):UsageReport{
-        val attributed=slotCells.flatMap{it.second}.filter{attributedCells(it)}
-        val qualityCells=CellQuality(attributed,slotCells.asSequence().flatMap{it.second})
-        val totals=attributed.filter{(app==null||it.app==app)&&(includeConfirmed||it.evidence!=Evidence.CONFIRMED)}.groupBy{it.app!!}.map{(pkg,items)->AppTotal(pkg,items.sumOf{it.millis})}.filter{it.millis>0}.sortedByDescending{it.millis}
-        var covered=0L
-        val buckets=slotCells.map{(slot,cells)->
-            val value=cells.filter{attributedCells(it)&&(app==null||it.app==app)&&(includeConfirmed||it.evidence!=Evidence.CONFIRMED)}.sumOf{it.millis}
-            val observed=cells.filter{it.app==OBSERVED}.sumOf{it.millis}
-            covered+=observed
-            val complete=observed>=slot.duration&&cells.filter{it.app==SUMMARY}.sumOf{it.millis}==0L
-            val label=Instant.ofEpochMilli(slot.start).atZone(zone).format(HOUR_FORMATTER)
-            Bucket(slot.start,slot.end,label,value,complete,complete||value>0||observed>0)
-        }
-        val summary=slotCells.flatMap{it.second}.filter{it.app==SUMMARY}
-        val unknown=slotCells.sumOf{(slot,cells)->cells.firstOrNull{it.app==SUMMARY}?.millis?:slot.duration};val provisional=summary.sumOf{it.provisional}
-        fun quality(pkg:String?)=qualityCells.summary(pkg,unknown,provisional)
-        val q=quality(app)
-        return UsageReport(window,buckets,totals,covered,window.duration>0&&covered>=window.duration&&q.unknown==0L&&q.inferred==0L&&q.provisional==0L,q,totals.associate{it.app to quality(it.app)})
+    fun hourReport(slotCells: List<Pair<Window, List<MetricDayCell>>>, window: Window,
+                   zone: ZoneId, app: String?, includeConfirmed: Boolean = true): UsageReport =
+        storedReport(slotCells, window, zone, app, includeConfirmed, recordedDays = null)
+
+    fun monthReport(slotCells: List<Pair<Window, List<MetricDayCell>>>, window: Window,
+                    zone: ZoneId, app: String?, recordedDays: Long, includeConfirmed: Boolean = true): UsageReport =
+        storedReport(slotCells, window, zone, app, includeConfirmed, recordedDays.toInt())
+
+    private class AppDurations(val app: String) {
+        var confirmed = 0L
+        var inferred = 0L
+        var provisional = 0L
+        var ranked = false
     }
-    /** Month-grain report built from per-month cells merged out of day cells; mirrors Accumulator.finish. */
-    fun monthReport(slotCells:List<Pair<Window,List<MetricDayCell>>>,window:Window,zone:ZoneId,app:String?,recordedDays:Long,includeConfirmed:Boolean=true):UsageReport{
-        val attributed=slotCells.flatMap{it.second}.filter{attributedCells(it)}
-        val qualityCells=CellQuality(attributed,slotCells.asSequence().flatMap{it.second})
-        val totals=attributed.filter{(app==null||it.app==app)&&(includeConfirmed||it.evidence!=Evidence.CONFIRMED)}.groupBy{it.app!!}.map{(pkg,items)->AppTotal(pkg,items.sumOf{it.millis})}.filter{it.millis>0}.sortedByDescending{it.millis}
-        var covered=0L;var unknown=0L;var provisional=0L
-        val buckets=slotCells.map{(slot,cells)->
-            val value=cells.filter{attributedCells(it)&&(app==null||it.app==app)&&(includeConfirmed||it.evidence!=Evidence.CONFIRMED)}.sumOf{it.millis}
-            val observed=cells.filter{it.app==OBSERVED}.sumOf{it.millis}
-            val missing=cells.firstOrNull{it.app==SUMMARY}?.millis?:slot.duration
-            unknown+=missing;provisional+=cells.filter{it.app==SUMMARY}.sumOf{it.provisional}
-            covered+=observed
-            val complete=observed>=slot.duration&&missing==0L
-            val date=Dates.date(slot.start,zone)
-            Bucket(slot.start,slot.end,"${date.year}年${date.monthValue}月",value,complete,value>0||complete)
+
+    // Stored hour and month rows are additive. Keep only counters, even for multi-year reports.
+    private fun storedReport(
+        slotCells: List<Pair<Window, List<MetricDayCell>>>, window: Window, zone: ZoneId,
+        app: String?, includeConfirmed: Boolean, recordedDays: Int?
+    ): UsageReport {
+        val hourly = recordedDays == null
+        val byApp = HashMap<String, AppDurations>()
+        val rankOrder = ArrayList<AppDurations>()
+        var covered = 0L
+        var unknown = 0L
+        var provisional = 0L
+        val buckets = slotCells.map { (slot, cells) ->
+            var value = 0L
+            var observed = 0L
+            var firstMissing: Long? = null
+            var missingSum = 0L
+            for (cell in cells) {
+                val pkg = cell.app
+                if (pkg == (app ?: SUMMARY)) provisional += cell.provisional
+                when (pkg) {
+                    SUMMARY -> {
+                        if (firstMissing == null) firstMissing = cell.millis
+                        missingSum += cell.millis
+                    }
+                    OBSERVED -> observed += cell.millis
+                    null -> Unit
+                    else -> {
+                        if (app != null && pkg != app) continue
+                        val durations = byApp.getOrPut(pkg) { AppDurations(pkg) }
+                        durations.provisional += cell.provisional
+                        when (cell.evidence) {
+                            Evidence.CONFIRMED -> {
+                                durations.confirmed += cell.millis
+                                if (!includeConfirmed) continue
+                            }
+                            Evidence.INFERRED -> durations.inferred += cell.millis
+                            else -> continue
+                        }
+                        value += cell.millis
+                        // Ties follow the first displayed evidence, even with confirmed rows hidden.
+                        if (!durations.ranked) {
+                            rankOrder.add(durations)
+                            durations.ranked = true
+                        }
+                    }
+                }
+            }
+            val missing = firstMissing ?: slot.duration
+            unknown += missing
+            covered += observed
+            // Historical hour and month rows have distinct missing-summary and availability rules.
+            val complete = observed >= slot.duration && (if (hourly) missingSum else missing) == 0L
+            val label = if (hourly) Instant.ofEpochMilli(slot.start).atZone(zone).format(HOUR_FORMATTER)
+                        else Dates.date(slot.start, zone).let { "${it.year}年${it.monthValue}月" }
+            Bucket(slot.start, slot.end, label, value, complete, complete || value > 0 || hourly && observed > 0)
         }
-        fun quality(pkg:String?)=qualityCells.summary(pkg,unknown,provisional)
-        val q=quality(app)
-        return UsageReport(window,buckets,totals,covered,window.duration>0&&covered>=window.duration&&q.unknown==0L&&q.inferred==0L&&q.provisional==0L,q,totals.associate{it.app to quality(it.app)},recordedDays.toInt())
-    }
-    /** Only additive quality is shared; each grain retains its missing/availability rules. */
-    private class CellQuality(private val attributed:List<MetricDayCell>,cells:Sequence<MetricDayCell>){
-        private val byApp=attributed.groupBy{it.app}
-        private val provisionalByApp=cells.groupingBy{it.app}.fold(0L){sum,cell->sum+cell.provisional}
-        fun summary(pkg:String?,unknown:Long,provisional:Long):MetricSummary{
-            val rows=if(pkg==null)attributed else byApp[pkg].orEmpty()
-            return MetricSummary(rows.filter{it.evidence==Evidence.CONFIRMED}.sumOf{it.millis},rows.filter{it.evidence==Evidence.INFERRED}.sumOf{it.millis},unknown,if(pkg==null)provisional else provisionalByApp[pkg]?:0)
+        val totals = rankOrder.mapNotNull { durations ->
+            val value = durations.inferred + if (includeConfirmed) durations.confirmed else 0L
+            if (value > 0) AppTotal(durations.app, value) else null
+        }.sortedByDescending { it.millis }
+        val quality = MetricSummary(byApp.values.sumOf { it.confirmed }, byApp.values.sumOf { it.inferred },
+            unknown, provisional)
+        val appQuality = totals.associate { (pkg, _) ->
+            val durations = byApp.getValue(pkg)
+            pkg to MetricSummary(durations.confirmed, durations.inferred, unknown, durations.provisional)
         }
+        val complete = window.duration > 0 && covered >= window.duration && unknown == 0L &&
+            quality.inferred == 0L && provisional == 0L
+        return UsageReport(window, buckets, totals, covered, complete, quality, appQuality, recordedDays)
     }
     private fun attributedEvidence(evidence:Evidence)=evidence==Evidence.CONFIRMED||evidence==Evidence.INFERRED
     private fun attributedCells(cell:MetricDayCell)=cell.app!=null&&cell.app!=SUMMARY&&cell.app!=OBSERVED&&attributedEvidence(cell.evidence)
