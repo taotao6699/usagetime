@@ -6,6 +6,7 @@ import android.graphics.Shader
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +49,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -84,7 +87,7 @@ fun UsageChart(left: List<Bucket>, right: List<Bucket>? = null, line: Boolean = 
     }
 
     val c = hindsightColors()
-    var selected by remember(left, right) {
+    val selection = remember(left, right) {
         mutableIntStateOf(
             left.indexOfLast { it.available }.takeIf { it >= 0 }
                 ?: right?.indexOfLast { it.available }?.takeIf { it >= 0 }
@@ -157,46 +160,34 @@ fun UsageChart(left: List<Bucket>, right: List<Bucket>? = null, line: Boolean = 
         }
     }
 
-    fun valueText(bucket: Bucket?): String =
-        if (bucket?.available == true) durationText(bucket.millis) else "未记录"
-
-    fun pointText(index: Int): Pair<String, String> {
-        val a = left.getOrNull(index)
-        val b = right?.getOrNull(index)
-        val label = a?.label ?: b?.label ?: ""
-        val value = if (right == null) valueText(a)
-        else "统计 ${valueText(a)}  ·  对照 ${valueText(b)}"
-        return label to value
-    }
-
-    val (selectedLabel, selectedValue) = pointText(selected)
-    val chartDescription = "${if (line) "折线图" else "柱状图"}。$selectedLabel，$selectedValue。"
-
     Column {
         Spacer(
             Modifier
                 .fillMaxWidth()
                 .height(190.dp)
                 .semantics {
-                    contentDescription = "$chartDescription 点击或滑动查看各时段。"
+                    val index = selection.intValue
+                    val (label, value) = pointText(left.getOrNull(index), right?.getOrNull(index), right != null)
+                    val style = if (line) "折线图" else "柱状图"
+                    contentDescription = "${style}。${label}，${value}。点击或滑动查看各时段。"
                     progressBarRangeInfo = ProgressBarRangeInfo(
-                        selected.toFloat(),
+                        index.toFloat(),
                         0f..(count - 1).toFloat(),
                         (count - 2).coerceAtLeast(0)
                     )
                     setProgress {
-                        selected = it.roundToInt().coerceIn(0, count - 1)
+                        selection.intValue = it.roundToInt().coerceIn(0, count - 1)
                         true
                     }
                 }
-                .pointerInput(left, right, line) {
-                    detectTapGestures { tap ->
-                        val leftMargin = with(density) { 42.dp.toPx() }
-                        val rightMargin = with(density) { 8.dp.toPx() }
-                        val usable = (size.width - leftMargin - rightMargin).coerceAtLeast(1f)
-                        selected = (((tap.x - leftMargin) / usable) * count)
-                            .toInt()
-                            .coerceIn(0, count - 1)
+                .pointerInput(selection, count) {
+                    detectTapGestures { selection.intValue = bucketAt(it.x, count) }
+                }
+                .pointerInput(selection, count) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { selection.intValue = bucketAt(it.x, count) }
+                    ) { change, _ ->
+                        selection.intValue = bucketAt(change.position.x, count)
                     }
                 }
                 .drawWithCache {
@@ -298,7 +289,7 @@ fun UsageChart(left: List<Bucket>, right: List<Bucket>? = null, line: Boolean = 
 
                     onDrawBehind {
                         val progress = reveal?.value ?: 1f
-                        val selectedIndex = selected
+                        val selectedIndex = selection.intValue
                         drawRect(
                             color = selectionFill,
                             topLeft = Offset(leftInset + slot * (selectedIndex + 0.08f), topInset),
@@ -391,60 +382,86 @@ fun UsageChart(left: List<Bucket>, right: List<Bucket>? = null, line: Boolean = 
                 }
         )
         Spacer(Modifier.height(8.dp))
-        Row(
+        ChartPointControls(left, right, line, selection, count)
+    }
+}
+
+private fun PointerInputScope.bucketAt(x: Float, count: Int): Int {
+    val start = 42.dp.toPx()
+    val width = (size.width - start - 8.dp.toPx()).coerceAtLeast(1f)
+    return (((x - start) / width) * count).toInt().coerceIn(0, count - 1)
+}
+
+private fun pointText(left: Bucket?, right: Bucket?, comparing: Boolean): Pair<String, String> {
+    fun value(bucket: Bucket?) = if (bucket?.available == true) durationText(bucket.millis) else "未记录"
+    val label = left?.label ?: right?.label.orEmpty()
+    return label to if (comparing) "统计 ${value(left)}  ·  对照 ${value(right)}" else value(left)
+}
+
+@Composable
+private fun ChartPointControls(
+    left: List<Bucket>,
+    right: List<Bucket>?,
+    line: Boolean,
+    selection: MutableIntState,
+    count: Int
+) {
+    val c = hindsightColors()
+    var selected by selection
+    val (selectedLabel, selectedValue) = pointText(left.getOrNull(selected), right?.getOrNull(selected), right != null)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(c.fill)
+            .padding(start = 12.dp, top = 7.dp, bottom = 7.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
             Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(c.fill)
-                .padding(start = 12.dp, top = 7.dp, bottom = 7.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(if (line) c.accent else c.accent.copy(alpha = 0.78f))
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(if (line) c.accent else c.accent.copy(alpha = 0.78f))
+        )
+        Spacer(Modifier.width(7.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                selectedLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = c.textFaint,
+                maxLines = 1
             )
-            Spacer(Modifier.width(7.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    selectedLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.textFaint,
-                    maxLines = 1
-                )
-                Text(
-                    selectedValue,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = c.textStrong,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2
-                )
-            }
-            IconButton(
-                onClick = { selected = (selected - 1).coerceAtLeast(0) },
-                enabled = selected > 0,
-                modifier = Modifier.size(32.dp)
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
-                    "上一个数据点",
-                    tint = if (selected > 0) c.textMuted else c.textFaint.copy(alpha = 0.45f),
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            IconButton(
-                onClick = { selected = (selected + 1).coerceAtMost(count - 1) },
-                enabled = selected < count - 1,
-                modifier = Modifier.size(32.dp)
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                    "下一个数据点",
-                    tint = if (selected < count - 1) c.textMuted else c.textFaint.copy(alpha = 0.45f),
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+            Text(
+                selectedValue,
+                style = MaterialTheme.typography.labelLarge,
+                color = c.textStrong,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2
+            )
+        }
+        IconButton(
+            onClick = { selected = (selected - 1).coerceAtLeast(0) },
+            enabled = selected > 0,
+            modifier = Modifier.size(32.dp)
+        ) {
+            Icon(
+                Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                "上一个数据点",
+                tint = if (selected > 0) c.textMuted else c.textFaint.copy(alpha = 0.45f),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        IconButton(
+            onClick = { selected = (selected + 1).coerceAtMost(count - 1) },
+            enabled = selected < count - 1,
+            modifier = Modifier.size(32.dp)
+        ) {
+            Icon(
+                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                "下一个数据点",
+                tint = if (selected < count - 1) c.textMuted else c.textFaint.copy(alpha = 0.45f),
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }

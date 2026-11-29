@@ -1,6 +1,7 @@
 package dev.usagetime.app
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,6 +23,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -47,12 +50,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -481,15 +486,21 @@ fun UnderlineTabs(
     modifier: Modifier = Modifier
 ) {
     val c = hindsightColors()
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+    Row(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         labels.forEachIndexed { index, label ->
             val active = selected == index
+            val underline = animateFloatAsState(
+                if (active) 1f else 0f, tween(150), label = "chartStyleIndicator"
+            )
             Column(
                 Modifier
+                    .widthIn(min = 48.dp)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable { onSelect(index) }
+                    .selectable(selected = active, role = Role.Tab) { onSelect(index) }
                     .padding(vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
                 Text(
                     label,
@@ -500,10 +511,11 @@ fun UnderlineTabs(
                 Spacer(Modifier.height(6.dp))
                 Box(
                     Modifier
-                        .width(if (active) 34.dp else 0.dp)
+                        .width(34.dp)
                         .height(2.dp)
+                        .graphicsLayer { scaleX = underline.value }
                         .clip(CircleShape)
-                        .background(if (active) c.accent else Color.Transparent)
+                        .background(c.accent)
                 )
             }
         }

@@ -1,5 +1,6 @@
 package dev.usagetime.app
 
+import android.animation.ValueAnimator
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
@@ -9,6 +10,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,9 +42,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -314,12 +323,14 @@ fun UsageApp(model: UsageModel = viewModel(), widgetNavigation: WidgetNavigation
                                 onCalendar = { datePicker = ReportDateMode.RANGE },
                                 onRefresh = model::refresh
                             )
-                            if (model.computing && !loadingOverview) {
-                                LinearProgressIndicator(
-                                    Modifier.fillMaxWidth().height(2.dp),
-                                    color = c.accent,
-                                    trackColor = Color.Transparent
-                                )
+                            Box(Modifier.fillMaxWidth().height(2.dp)) {
+                                if (model.computing && !loadingOverview) {
+                                    LinearProgressIndicator(
+                                        Modifier.fillMaxSize(),
+                                        color = c.accent,
+                                        trackColor = Color.Transparent
+                                    )
+                                }
                             }
                             (model.loadError ?: model.syncError)?.let { error ->
                                 ErrorBanner(
@@ -327,39 +338,73 @@ fun UsageApp(model: UsageModel = viewModel(), widgetNavigation: WidgetNavigation
                                     onRetry = model::refresh
                                 )
                             }
-                            when {
-                                s.page == 3 -> SettingsScreen(
-                                    model = model,
-                                    onPermission = openUsageAccess,
-                                    onExport = checkNotNull(backupDocuments).export,
-                                    onImport = backupDocuments.importBackup,
-                                    onCsv = backupDocuments.csv,
-                                    onDiagnostics = showDiagnostics,
-                                    onRebuild = model::rebuildHistory,
-                                    onSafety = {
-                                        model.updateSafetyInfo()
-                                        safetyDialog = true
-                                    },
-                                    onCompressedExport = backupDocuments.compressedExport
-                                )
-                                s.page == 5 && model.showDesktopData -> DesktopUsageScreen()
-                                !model.permitted && !model.demo && model.display.first == null ->
-                                    PermissionScreen(model, onGrant = openUsageAccess)
-                                loadingOverview -> Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 6.dp)) {
-                                    HindsightPageTitle(
-                                        title = UsagePresentation.periodTitle(s.period),
-                                        subtitle = "正在读取记录",
-                                        eyebrow = "使用时间"
+                            PageEntrance(s.page, s.detail) {
+                                when {
+                                    s.page == 3 -> SettingsScreen(
+                                        model = model,
+                                        onPermission = openUsageAccess,
+                                        onExport = checkNotNull(backupDocuments).export,
+                                        onImport = backupDocuments.importBackup,
+                                        onCsv = backupDocuments.csv,
+                                        onDiagnostics = showDiagnostics,
+                                        onRebuild = model::rebuildHistory,
+                                        onSafety = {
+                                            model.updateSafetyInfo()
+                                            safetyDialog = true
+                                        },
+                                        onCompressedExport = backupDocuments.compressedExport
                                     )
+                                    s.page == 5 && model.showDesktopData -> DesktopUsageScreen()
+                                    !model.permitted && !model.demo && model.display.first == null ->
+                                        PermissionScreen(model, onGrant = openUsageAccess)
+                                    loadingOverview -> Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 6.dp)) {
+                                        HindsightPageTitle(
+                                            title = UsagePresentation.periodTitle(s.period),
+                                            subtitle = "正在读取记录",
+                                            eyebrow = "使用时间"
+                                        )
+                                    }
+                                    s.page == 4 -> CategoriesScreen(model, onPickPeriod)
+                                    s.page == 2 -> CompareScreen(model)
+                                    else -> StatisticsScreen(model, openUsageAccess, showDiagnostics, onPickPeriod)
                                 }
-                                s.page == 4 -> CategoriesScreen(model, onPickPeriod)
-                                s.page == 2 -> CompareScreen(model)
-                                else -> StatisticsScreen(model, openUsageAccess, showDiagnostics, onPickPeriod)
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/** Only the current page is composed, so a rapid tab change cannot leave a stale page interactive. */
+@Composable
+internal fun PageEntrance(page: Int, detail: Boolean, content: @Composable () -> Unit) {
+    val destination = page to detail
+    var previous by remember { mutableStateOf(destination) }
+    val horizontal = remember(destination) {
+        when {
+            detail && !previous.second -> 1
+            !detail && previous.second -> -1
+            else -> 0
+        }
+    }
+    val progress = remember(destination) {
+        Animatable(if (previous == destination || !ValueAnimator.areAnimatorsEnabled()) 1f else 0f)
+    }
+    SideEffect { previous = destination }
+    LaunchedEffect(progress) {
+        if (progress.value < 1f) {
+            progress.animateTo(1f, tween(durationMillis = 180, easing = LinearOutSlowInEasing))
+        }
+    }
+    val forward = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
+    Box(Modifier.fillMaxSize().clipToBounds()) {
+        Box(Modifier.fillMaxSize().graphicsLayer {
+            val remaining = 1f - progress.value
+            translationX = horizontal * forward * 18.dp.toPx() * remaining
+            translationY = if (horizontal == 0) 8.dp.toPx() * remaining else 0f
+            alpha = 1f - 0.12f * remaining
+        }) { content() }
     }
 }

@@ -1,15 +1,21 @@
 package dev.usagetime.app
 
+import android.animation.ValueAnimator
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +27,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -33,9 +42,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -43,25 +49,38 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.usagetime.core.UsageReport
 import dev.usagetime.core.durationText
+import kotlin.math.abs
 
 @Composable
 internal fun HindsightToolbar(
@@ -128,6 +147,11 @@ internal fun HindsightToolbar(
     }
 }
 
+private val bottomIconTop = 8.dp
+private val bottomIconHeight = 30.dp
+private val bottomPillWidth = 54.dp
+private val bottomSlotMargin = 3.dp
+
 @Composable
 internal fun HindsightBottomNavigation(
     labels: List<String>,
@@ -147,50 +171,90 @@ internal fun HindsightBottomNavigation(
         border = BorderStroke(1.dp, c.border),
         shadowElevation = if (decorated) 18.dp else 0.dp
     ) {
-        NavigationBar(
-            containerColor = Color.Transparent,
-            tonalElevation = 0.dp,
-            windowInsets = WindowInsets(0, 0, 0, 0),
-            modifier = Modifier.height(68.dp)
-        ) {
-            labels.forEachIndexed { index, label ->
-                val active = selected == index
-                NavigationBarItem(
-                    selected = active,
-                    onClick = { onNavigate(index) },
-                    icon = {
-                        Box(
-                            Modifier
-                                .width(44.dp)
-                                .height(29.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (active) c.accentSoft else Color.Transparent),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                icons[index],
-                                contentDescription = null,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
-                    },
-                    label = {
-                        Text(
-                            label,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
-                        )
-                    },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = c.accent,
-                        selectedTextColor = c.accent,
-                        unselectedIconColor = c.textMuted,
-                        unselectedTextColor = c.textMuted,
-                        indicatorColor = Color.Transparent
-                    )
+        val animate = ValueAnimator.areAnimatorsEnabled()
+        val motion = if (animate && selected in labels.indices) key(labels) {
+            updateTransition(selected, label = "Bottom navigation")
+        } else null
+        val head = motion?.animateFloat(
+            transitionSpec = { spring(stiffness = 1450f, visibilityThreshold = 0.003f) },
+            label = "Leading edge"
+        ) { it.toFloat() }
+        val tail = motion?.animateFloat(
+            transitionSpec = { spring(stiffness = 820f, visibilityThreshold = 0.003f) },
+            label = "Trailing edge"
+        ) { it.toFloat() }
+        Row(
+            Modifier.fillMaxWidth().selectableGroup().drawBehind {
+                if (selected !in labels.indices) return@drawBehind
+                val slot = size.width / labels.size
+                val position = head?.value ?: selected.toFloat()
+                val maxStretch = 10.dp.toPx()
+                val stretch = ((position - (tail?.value ?: position)) * slot).coerceIn(-maxStretch, maxStretch)
+                val center = (position + 0.5f) * slot - stretch / 2
+                val x = if (layoutDirection == LayoutDirection.Rtl) size.width - center else center
+                val width = minOf(bottomPillWidth.toPx(), (slot - 2 * bottomSlotMargin.toPx()).coerceAtLeast(0f))
+                val height = bottomIconHeight.toPx()
+                drawRoundRect(
+                    color = c.accentSoft,
+                    topLeft = Offset(x - (width + abs(stretch)) / 2, bottomIconTop.toPx()),
+                    size = Size(width + abs(stretch), height),
+                    cornerRadius = CornerRadius(height / 2)
                 )
             }
+        ) {
+            labels.forEachIndexed { index, label ->
+                BottomNavigationTab(label, icons[index], index, selected == index, head,
+                    modifier = Modifier.weight(1f), onClick = { onNavigate(index) })
+            }
         }
+    }
+}
+
+@Composable
+private fun BottomNavigationTab(
+    label: String, icon: ImageVector, index: Int, active: Boolean,
+    position: State<Float>?, modifier: Modifier, onClick: () -> Unit
+) {
+    val c = hindsightColors()
+    val interactions = remember { MutableInteractionSource() }
+    val target = if (active) 1f else 0f
+    val selection = if (position != null) animateFloatAsState(
+        target, spring(stiffness = 1200f), label = "Tab emphasis"
+    ) else null
+    fun emphasis(): Float {
+        if (position == null) return target
+        val amount = selection?.value ?: target
+        if (amount <= 0f) return 0f
+        val proximity = 1f - abs(position.value - index)
+        return minOf(amount, proximity.coerceIn(0f, 1f))
+    }
+    Column(
+        modifier.selectable(
+            selected = active, role = Role.Tab, interactionSource = interactions,
+            indication = null, onClick = onClick
+        ).heightIn(min = 68.dp).padding(top = bottomIconTop, bottom = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            Modifier.padding(horizontal = bottomSlotMargin).width(bottomPillWidth).height(bottomIconHeight)
+                .clip(CircleShape).indication(interactions, ripple(bounded = false, color = c.accent)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = rememberVectorPainter(icon), contentDescription = null,
+                tint = { lerp(c.textMuted, c.accent, emphasis()) },
+                modifier = Modifier.size(21.dp).graphicsLayer {
+                    scaleX = 1f + 0.08f * emphasis()
+                    scaleY = scaleX
+                }
+            )
+        }
+        Spacer(Modifier.height(3.dp))
+        Text(
+            label, color = if (active) c.accent else c.textMuted, maxLines = 1,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium
+        )
     }
 }
 
@@ -229,17 +293,7 @@ internal fun HindsightNavigationRail(
                 NavigationRailItem(
                     selected = active,
                     onClick = { onNavigate(index) },
-                    icon = {
-                        Box(
-                            Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (active) c.accentSoft else Color.Transparent),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(icons[index], null, modifier = Modifier.size(20.dp))
-                        }
-                    },
+                    icon = { Icon(icons[index], null, modifier = Modifier.size(20.dp)) },
                     label = {
                         Text(
                             label,
@@ -252,7 +306,7 @@ internal fun HindsightNavigationRail(
                         selectedTextColor = c.accent,
                         unselectedIconColor = c.textMuted,
                         unselectedTextColor = c.textMuted,
-                        indicatorColor = Color.Transparent
+                        indicatorColor = c.accentSoft
                     )
                 )
             }
