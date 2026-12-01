@@ -117,6 +117,8 @@ internal fun HindsightToolbar(
         page == 3 -> "设置"
         page == 4 -> "分类"
         page == 5 -> "电脑用时"
+        page == 6 -> "时间轴"
+        page == 7 -> "活动提醒"
         else -> "用时记"
     }
     Row(
