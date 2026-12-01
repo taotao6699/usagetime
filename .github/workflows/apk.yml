@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+env:
+  USAGETIME_KEYSTORE_PATH: ${{ github.workspace }}/signing/usagetime.jks
+  USAGETIME_KEYSTORE_PASSWORD: usagetime2026
+  USAGETIME_KEY_ALIAS: usagetime
+  USAGETIME_KEY_PASSWORD: usagetime2026
+
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -22,10 +28,10 @@ jobs:
           packages: "platform-tools"
       - uses: gradle/actions/setup-gradle@v4
       - run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
-      - name: Build debug APK
-        run: sh gradlew :app:assembleDebug --console=plain --stacktrace
+      - name: Build release APK
+        run: sh gradlew :app:assembleRelease --console=plain --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: usagetime-apk
-          path: app/build/outputs/apk/**/*.apk
+          name: usagetime-release
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
