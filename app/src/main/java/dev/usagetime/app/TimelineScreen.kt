@@ -32,7 +32,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.usagetime.app.data.SavedInterval
+import dev.usagetime.core.Interval
+import dev.usagetime.core.Window
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -61,12 +62,12 @@ internal fun TimelineScreen(model: UsageModel, onOpenReminders: () -> Unit) {
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now(zone)
     val clock = DateTimeFormatter.ofPattern("HH:mm").withZone(zone)
-    var intervals by remember(today) { mutableStateOf<List<SavedInterval>>(emptyList()) }
+    var intervals by remember(today) { mutableStateOf<List<Interval>>(emptyList()) }
     var loaded by remember(today) { mutableStateOf(false) }
     LaunchedEffect(today) {
         val start = today.atStartOfDay(zone).toInstant().toEpochMilli()
         val end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        intervals = runCatching { model.store.intervals(start, end) }
+        intervals = runCatching { model.store.read(Window(start, end)).intervals }
             .getOrDefault(emptyList())
             .filter { it.end > it.start }
             .sortedByDescending { it.start }
