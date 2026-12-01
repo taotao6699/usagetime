@@ -21,7 +21,8 @@ internal data class ReminderRule(
     val enabled: Boolean,
     val repeatMinutes: Int = 0,
     val startHour: Int = 9,
-    val endHour: Int = 21
+    val endHour: Int = 21,
+    val once: Boolean = false
 )
 
 internal object Reminders {
@@ -30,6 +31,7 @@ internal object Reminders {
     private const val KEY_MASTER = "master"
     const val CHANNEL_ID = "usage-reminders"
     const val EXTRA_LABEL = "label"
+    const val EXTRA_ID = "id"
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -55,7 +57,8 @@ internal object Reminders {
                     enabled = item.optBoolean("enabled", true),
                     repeatMinutes = item.optInt("repeatMinutes", 0),
                     startHour = item.optInt("startHour", 9),
-                    endHour = item.optInt("endHour", 21)
+                    endHour = item.optInt("endHour", 21),
+                    once = item.optBoolean("once", false)
                 )
             }
         }.getOrNull()?.takeIf { it.isNotEmpty() } ?: defaults()
@@ -73,6 +76,7 @@ internal object Reminders {
                 put("repeatMinutes", rule.repeatMinutes)
                 put("startHour", rule.startHour)
                 put("endHour", rule.endHour)
+                put("once", rule.once)
             })
         }
         prefs(context).edit().putString(KEY_RULES, array.toString()).apply()
@@ -93,6 +97,7 @@ internal object Reminders {
     private fun pending(context: Context, rule: ReminderRule): PendingIntent {
         val intent = Intent(context, ReminderReceiver::class.java).apply {
             putExtra(EXTRA_LABEL, rule.label)
+            putExtra(EXTRA_ID, rule.id)
         }
         return PendingIntent.getBroadcast(
             context, requestCode(rule), intent,
@@ -141,6 +146,12 @@ internal object Reminders {
         }
     }
 
+    fun disable(context: Context, id: String) {
+        val next = rules(context).map { if (it.id == id) it.copy(enabled = false) else it }
+        write(context, next)
+        reschedule(context)
+    }
+
     fun notify(context: Context, label: String) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -171,7 +182,10 @@ internal object Reminders {
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val label = intent.getStringExtra(Reminders.EXTRA_LABEL) ?: "活动提醒"
+        val id = intent.getStringExtra(Reminders.EXTRA_ID)
         Reminders.notify(context, label)
+        val rule = id?.let { key -> Reminders.rules(context).firstOrNull { it.id == key } }
+        if (rule != null && rule.once) Reminders.disable(context, rule.id)
         // 间隔型规则：排下一次
         Reminders.reschedule(context)
     }
