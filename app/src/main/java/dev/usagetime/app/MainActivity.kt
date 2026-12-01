@@ -288,6 +288,7 @@ fun UsageApp(model: UsageModel = viewModel(), widgetNavigation: WidgetNavigation
             val entries = buildList {
                 add(Triple(0, "总览", AppIcons.QueryStats))
                 add(Triple(1, "应用", AppIcons.Apps))
+                add(Triple(6, "时间轴", AppIcons.Schedule))
                 add(Triple(2, "对比", AppIcons.BarChart))
                 add(Triple(4, "分类", AppIcons.PieChart))
                 add(Triple(3, "设置", AppIcons.Settings))
@@ -405,6 +406,8 @@ fun UsageApp(model: UsageModel = viewModel(), widgetNavigation: WidgetNavigation
                                         loadingReport -> ReportLoadingSkeleton()
                                         s.page == 4 -> CategoriesScreen(model, onPickPeriod)
                                         s.page == 2 -> CompareScreen(model)
+                                        s.page == 6 -> TimelineScreen(model) { model.navigate(7) }
+                                        s.page == 7 -> ReminderScreen(model)
                                         else -> StatisticsScreen(model, openUsageAccess, showDiagnostics, onPickPeriod)
                                     }
                                 }
