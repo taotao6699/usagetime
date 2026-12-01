@@ -60,11 +60,26 @@ data class DiagnosticLog(@PrimaryKey val id:String,val time:Long,val code:String
 data class DayMeasure(val dayStart:Long,val dayEnd:Long,val app:String?,val evidence:String,val millis:Long,val provisionalMillis:Long)
 data class DayAggregate(val dayStart:Long,val dayEnd:Long,val value:Long,val unknown:Long,val provisional:Long,val observed:Long,val positive:Int,val summaries:Int,val invalidEvidence:Int)
 data class AppAggregate(val app:String,val confirmed:Long,val inferred:Long,val provisional:Long)
+data class StoredDayEvidence(val dayStart: Long, val dayEnd: Long, val flags: Int, val upperCoverage:Long, val minCoverage:Long)
 data class HourMeasure(val hourStart:Long,val hourEnd:Long,val app:String?,val evidence:String,val millis:Long,val provisionalMillis:Long)
 data class MonthMeasure(val monthStart:Long,val monthEnd:Long,val app:String?,val evidence:String,val millis:Long,val provisionalMillis:Long,val recordedDays:Long){
     constructor(row:MonthUsage):this(row.monthStart,row.monthEnd,row.app,row.evidence,row.millis,row.provisionalMillis,row.recordedDays)
 }
 @Dao interface DualDao {
+    @Query("""
+        SELECT dayStart, dayEnd,
+          MAX(CASE WHEN evidence='CONFIRMED' AND millis>0 THEN 1 ELSE 0 END)
+          + 2*MAX(CASE WHEN evidence='INFERRED' AND millis>0 THEN 1 ELSE 0 END)
+          + 4*MAX(CASE WHEN (evidence IN ('INFERRED','UNKNOWN') AND millis>0 AND (app IS NULL OR app!='__QUALITY_SUMMARY__'))
+                       OR provisionalMillis>0 THEN 1 ELSE 0 END)
+          + 8*MAX(CASE WHEN provisionalMillis>0 THEN 1 ELSE 0 END) AS flags,
+          SUM(CASE WHEN app IS NULL OR app NOT IN ('__QUALITY_SUMMARY__','__CONFIRMED_COVERAGE__') THEN millis ELSE 0 END) AS upperCoverage,
+          MAX(CASE WHEN app IS NULL OR app!='__QUALITY_SUMMARY__' THEN millis ELSE 0 END) AS minCoverage
+        FROM daily_usage WHERE zone=:zone AND metric=:metric AND algorithm=3
+          AND dayStart>=:start AND dayStart<:end GROUP BY dayStart,dayEnd
+          HAVING SUM(CASE WHEN app='__QUALITY_SUMMARY__' THEN 1 ELSE 0 END)=1
+    """)
+    suspend fun dayEvidence(start:Long,end:Long,zone:String,metric:String):List<StoredDayEvidence>
     @Query("""
         SELECT dayStart,dayEnd,
           SUM(CASE WHEN app IS NOT NULL AND app NOT IN ('__QUALITY_SUMMARY__','__CONFIRMED_COVERAGE__')

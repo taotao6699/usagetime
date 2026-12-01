@@ -31,10 +31,12 @@ class UsageModel(application:Application,val store:dev.usagetime.app.data.UsageS
     private var safetyInfoJob:Job?=null
     private val initialDate=Dates.date(wallClock(),ZoneId.systemDefault())
     var selection by mutableStateOf(Selection(
+        period=Period.TODAY,
         anchor=initialDate,compareA=initialDate,compareB=initialDate.minusWeeks(1),
         metric=UsageMetric.entries.firstOrNull{it.name==prefs.getString("widget-metric","")}?:UsageMetric.PRIMARY,
         legacy=prefs.getBoolean("widget-legacy",false)));private set
     var display by mutableStateOf(DisplayData());private set
+    internal val overviewCache=android.util.LruCache<OverviewRequest,OverviewInsights>(4)
     var demo by mutableStateOf(false);private set
     var permitted by mutableStateOf(store.permitted());private set
     var busy by mutableStateOf(false);private set
@@ -165,6 +167,7 @@ class UsageModel(application:Application,val store:dev.usagetime.app.data.UsageS
     fun label(pkg:String):String{labelTick;return demoNames[pkg]?:store.cachedLabel(pkg)?:pkg.substringAfterLast('.')}
     fun releaseIconCache() { iconCache.evictAll(); missingIcons.evictAll() }
     fun cachedIcon(pkg:String)=iconCache[pkg]?.bitmap
+    fun isIconKnownMissing(pkg:String)=missingIcons[pkg]==true
     suspend fun loadIcon(pkg:String)=withContext(Dispatchers.IO){
         iconCache[pkg]?.bitmap?.let{return@withContext it}
         if(missingIcons[pkg]==true)return@withContext null

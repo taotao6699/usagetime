@@ -1,11 +1,7 @@
 package dev.usagetime.app
 
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,7 +23,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import dev.usagetime.core.UsageMetric
@@ -58,44 +53,22 @@ internal fun SettingsScreen(
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 28.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalPageBottomPadding.current)
     ) {
-        HindsightPageTitle(
-            title = "设置",
-            subtitle = "记录方式、数据管理与外观。",
-            eyebrow = "偏好"
-        )
-        Spacer(Modifier.height(14.dp))
-        if (model.demo) {
-            HindsightCard(
-                background = Brush.linearGradient(
-                    listOf(c.accentSoft.copy(alpha = 0.9f), c.peachSoft.copy(alpha = 0.72f))
-                )
-            ) {
-                Text("正在体验示例数据", style = MaterialTheme.typography.titleMedium, color = c.textStrong)
-                Spacer(Modifier.height(4.dp))
-                Text("示例不会写入真实记录数据库。", style = MaterialTheme.typography.bodySmall, color = c.textMuted)
-                TextButton(
-                    onClick = {
-                        model.useDemo(false)
-                        model.refresh()
-                    },
-                    contentPadding = PaddingValues(0.dp)
-                ) {
-                    Text("切换真实记录", color = c.accent)
-                }
-            }
-            Spacer(Modifier.height(14.dp))
+        SectionLabel("外观")
+        HindsightCard(contentPadding = 14.dp) {
+            Text("主题模式", style = MaterialTheme.typography.bodyMedium, color = c.textStrong)
+            Spacer(Modifier.height(8.dp))
+            val themes = listOf("system", "light", "dark")
+            UnderlineTabs(listOf("跟随系统", "浅色", "深色"), themes.indexOf(model.appearance).coerceAtLeast(0),
+                { index -> model.theme(themes[index]) }, Modifier.fillMaxWidth())
         }
 
         SectionLabel("记录与统计")
-        HindsightCard {
-            MetricControls(model)
-            Spacer(Modifier.height(8.dp))
-            HindsightDivider()
+        HindsightCard(contentPadding = 14.dp) {
             SettingRow(
-                title = "显示确定时间",
-                subtitle = "控制累计是否计入已确认时间；未知与暂定区间始终展示",
+                title = "计入已确认时间",
+                subtitle = "未知与未闭合时段始终展示",
                 trailing = {
                     Switch(
                         checked = model.showConfirmed,
@@ -120,8 +93,38 @@ internal fun SettingsScreen(
             SettingRow(
                 title = "使用情况访问",
                 subtitle = if (model.permitted) "已授权" else "尚未授权",
+                subtitleColor = if (model.permitted) c.success else c.warning,
                 onClick = onPermission
             )
+        }
+
+        SectionLabel("电脑数据")
+        HindsightCard {
+            SettingRow(
+                title = "显示电脑数据",
+                subtitle = "开启后显示并从云端拉取电脑用时",
+                trailing = {
+                    Switch(
+                        checked = model.showDesktopData,
+                        onCheckedChange = model::showDesktopData,
+                        colors = hindsightSwitchColors()
+                    )
+                }
+            )
+            if (model.showDesktopData) {
+                HindsightDivider()
+                SettingRow(
+                    title = "查看电脑用时",
+                    subtitle = "电脑设备独立统计",
+                    onClick = { model.navigate(5) }
+                )
+            }
+        }
+
+        SectionLabel("统计口径与采集")
+        HindsightCard(contentPadding = 14.dp) {
+            MetricControls(model)
+            Spacer(Modifier.height(6.dp))
             HindsightDivider()
             SettingRow(
                 title = "采集诊断",
@@ -196,30 +199,16 @@ internal fun SettingsScreen(
             )
         }
 
-        SectionLabel("电脑数据")
-        HindsightCard {
-            SettingRow(
-                title = "显示电脑数据",
-                subtitle = "开启后显示并从云端拉取电脑用时",
-                trailing = {
-                    Switch(
-                        checked = model.showDesktopData,
-                        onCheckedChange = model::showDesktopData,
-                        colors = hindsightSwitchColors()
-                    )
-                }
-            )
-        }
-
-        SectionLabel("自动同步")
-        if (!model.demo) PhoneSyncSettingsCard(model.showDesktopData)
-
-        SectionLabel("外观")
-        HindsightCard {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色").forEach { (key, label) ->
-                    HindsightPillChip(label = label, selected = model.appearance == key) { model.theme(key) }
-                }
+        if (!model.demo) {
+            SectionLabel("自动同步")
+            PhoneSyncSettingsCard(model.showDesktopData)
+        } else {
+            SectionLabel("示例模式")
+            HindsightCard(contentPadding = 14.dp) {
+                SettingRow("正在体验示例数据", "切换真实记录", onClick = {
+                    model.useDemo(false)
+                    model.refresh()
+                })
             }
         }
 
@@ -247,24 +236,16 @@ private fun hindsightSwitchColors() = SwitchDefaults.colors(
 @Composable
 private fun MetricControls(model: UsageModel) {
     val c = hindsightColors()
-    FlowRow(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        UsageMetric.entries.forEach { metric ->
-            HindsightChip(
-                label = metric.label,
-                selected = model.selection.metric == metric && !model.selection.legacy,
-                onClick = { model.change { it.copy(metric = metric, legacy = false) } }
-            )
-        }
-        HindsightChip(
-            label = "旧版历史",
-            selected = model.selection.legacy,
-            onClick = { model.change { it.copy(legacy = true) } }
-        )
-    }
+    val metrics = UsageMetric.entries
+    UnderlineTabs(
+        labels = remember { metrics.map { it.label } + "旧版历史" },
+        selected = if (model.selection.legacy) metrics.size else metrics.indexOf(model.selection.metric),
+        onSelect = { index ->
+            val metric = metrics.getOrNull(index)
+            model.change { it.copy(metric = metric ?: it.metric, legacy = metric == null) }
+        },
+        modifier = Modifier.fillMaxWidth()
+    )
     Spacer(Modifier.height(8.dp))
     Text(
         if (model.selection.legacy) {

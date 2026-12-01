@@ -23,19 +23,29 @@ class UsageFlowTest {
         compose.onNodeWithText("先体验示例数据").performClick()
         compose.waitUntil(10000){compose.onAllNodesWithText("使用趋势").fetchSemanticsNodes().isNotEmpty()}
         compose.onNodeWithText("示例数据").assertExists()
+        compose.onNodeWithText("7天").performClick()
+        val coverage = compose.onNodeWithContentDescription("记录覆盖详情")
+        compose.onNodeWithText("记录覆盖详情").assertDoesNotExist()
+        coverage.performClick()
+        compose.onNodeWithText("已确认").assertExists()
+        compose.onNodeWithText("未闭合").assertExists()
+        coverage.performClick()
+        compose.onNodeWithText("记录覆盖详情").assertDoesNotExist()
         compose.onNodeWithText("折线").performScrollTo().performClick()
         tab("应用").performClick()
-        compose.onNodeWithText("搜索应用").performScrollTo().performTextInput("微信")
+        compose.onNode(hasSetTextAction()).performScrollTo().performTextInput("微信")
         compose.onNode(hasText("微信") and hasClickAction() and !hasSetTextAction()).performScrollTo().performClick()
         compose.onNodeWithContentDescription("返回应用列表").assertExists()
-        compose.onNodeWithText("主要使用时间 · 候选估计累计").assertExists()
+        compose.onNodeWithContentDescription("查看统计口径").performScrollTo().performClick()
+        compose.onNodeWithText("本期累计采用候选估计时长。").assertIsDisplayed()
+        compose.onNodeWithText("完成").performScrollTo().performClick()
         tab("应用").performClick()
-        compose.onNodeWithText("搜索应用").assertExists()
+        compose.onNode(hasSetTextAction()).assertExists()
         compose.onNodeWithContentDescription("返回应用列表").assertDoesNotExist()
         tab("对比").performClick()
         compose.onNodeWithText("月对比").performClick()
         compose.onNodeWithText("月对比").assertIsSelected()
-        compose.onNodeWithText("完整周期").performClick()
+        compose.onNode(hasText("完整", substring = true) and isSelectable()).performClick()
         tab("设置").performClick()
         compose.onNodeWithText("深色").performScrollTo().performClick()
         compose.onNodeWithText("浅色").performClick()
@@ -45,7 +55,8 @@ class UsageFlowTest {
         compose.runOnIdle { model.useDemo(true) }
         compose.waitUntil(10_000) { model.display.report != null && !model.computing }
         val today = compose.runOnIdle { dev.usagetime.core.Dates.date(model.now, model.zone) }
-        compose.onNodeWithContentDescription("选择自定义日期").performClick()
+        compose.onNodeWithContentDescription("更多周期与操作").performClick()
+        compose.onNodeWithText("选择自定义日期").performClick()
         compose.onNodeWithText("最近7天").performClick()
         compose.runOnIdle {
             assertEquals(Period.CUSTOM, model.selection.period)
@@ -55,6 +66,7 @@ class UsageFlowTest {
         compose.onNodeWithContentDescription("选择统计周期").performClick()
         compose.onNodeWithText("选择日期范围").assertExists()
         compose.onNodeWithText("取消").performClick()
+        compose.onNodeWithContentDescription("更多周期与操作").performClick()
         compose.onNodeWithText("本周").performClick()
         compose.onNodeWithContentDescription("选择统计周期").performClick()
         compose.onNodeWithText("选择统计周").assertExists()
@@ -95,6 +107,28 @@ class UsageFlowTest {
         compose.waitUntil(10_000) { model.display.report != null && !model.computing && !model.busy }
         assertEquals(current, compose.runOnIdle { model.display.report!!.window })
         compose.onNodeWithContentDescription("下一周期").assertIsNotEnabled()
+    }
+
+    @Test fun desktopUsesSecondaryNavigationAndReturnsToTheOpeningTab() {
+        val model = compose.runOnIdle { ViewModelProvider(compose.activity)[UsageModel::class.java] }
+        val originallyEnabled = compose.runOnIdle { model.showDesktopData }
+        try {
+            compose.runOnIdle { model.useDemo(true); model.showDesktopData(true); model.navigate(3) }
+            tab("电脑").assertDoesNotExist()
+            compose.onNodeWithText("查看电脑用时").performScrollTo().performClick()
+            tab("设置").assertIsSelected()
+            compose.onNodeWithContentDescription("返回上一级").performClick()
+            compose.runOnIdle { assertEquals(3, model.selection.page) }
+            tab("总览").performClick()
+            compose.waitUntil(10_000) { model.display.report != null && !model.computing }
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("电脑用时"))
+            compose.onNodeWithText("查看").performClick()
+            tab("总览").assertIsSelected()
+            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            compose.runOnIdle { assertEquals(0, model.selection.page) }
+        } finally {
+            compose.runOnIdle { model.showDesktopData(originallyEnabled) }
+        }
     }
 
     @Test fun denseChartKeepsIndividualDataPointSelectionWhenChangingStyle() {

@@ -1,10 +1,13 @@
 package dev.usagetime.app
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,31 +26,31 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.usagetime.core.AppTotal
@@ -55,11 +58,11 @@ import dev.usagetime.core.Dates
 import dev.usagetime.core.Grain
 import dev.usagetime.core.Period
 import dev.usagetime.core.UsageReport
+import dev.usagetime.core.UsageInsights
 import dev.usagetime.core.durationText
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 
-private val FULL_DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy年M月d日")
 private val AS_OF_TIME_FORMATTER = DateTimeFormatter.ofPattern("M月d日 HH:mm")
 
 private const val RECORDING_STALE_MS = 12 * 60 * 60 * 1_000L
@@ -113,12 +116,21 @@ private fun recordingNotice(
 @Composable
 private fun OverviewRecordingNotice(notice: RecordingNotice) {
     val c = hindsightColors()
-    HindsightCard(contentPadding = 14.dp) {
-        StatusDot(notice.title, c.warning)
-        Spacer(Modifier.height(4.dp))
-        Text(notice.detail, style = MaterialTheme.typography.bodySmall, color = c.textMuted)
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.fillMaxWidth().background(c.warning.copy(alpha = .12f), shape)
+            .border(1.dp, c.warning.copy(alpha = .28f), shape).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Spacer(Modifier.size(8.dp).background(c.warning, CircleShape))
+        Column(Modifier.weight(1f)) {
+            Text(notice.title, style = MaterialTheme.typography.labelLarge, color = c.textStrong)
+            Text(notice.detail, style = MaterialTheme.typography.bodySmall, color = c.textMuted)
+        }
         TextButton(onClick = notice.action, enabled = notice.enabled, contentPadding = PaddingValues(0.dp)) {
-            Text(notice.actionLabel)
+            Text(notice.actionLabel, Modifier.background(c.card, CircleShape)
+                .border(1.dp, c.warning.copy(alpha = .28f), CircleShape).padding(horizontal = 9.dp, vertical = 5.dp),
+                style = MaterialTheme.typography.labelMedium, color = c.warning)
         }
     }
 }
@@ -140,83 +152,31 @@ internal fun StatisticsScreen(
 ) {
     val s = model.selection
     val r = model.display.report
+    val insights = if (s.page == 0 && !s.detail && r != null) rememberOverviewInsights(model, r) else null
     val notice = if (s.page == 0 && !model.demo) recordingNotice(model, r, onGrant, onDiagnostics) else null
     val listState = rememberLazyListState()
     LaunchedEffect(s.page, s.detail, s.app) {
         listState.scrollToItem(0)
     }
     val apps = remember(r?.apps, s.query, s.nameSort, s.page, model.labelRevision) {
-        UsagePresentation.filterAndSortApps(
+        if (s.page != 1 || s.detail) r?.apps.orEmpty() else UsagePresentation.filterAndSortApps(
             apps = r?.apps.orEmpty(),
             query = s.query,
             sortByName = s.nameSort && s.page == 1,
             label = model::label
         )
     }
-    val reversedBuckets = remember(r?.buckets) { r?.buckets.orEmpty().asReversed() }
-    val periods = if (s.detail) {
-        listOf(Period.TODAY, Period.WEEK, Period.MONTH, Period.ALL)
-    } else {
-        listOf(Period.TODAY, Period.WEEK, Period.DAYS7, Period.MONTH, Period.DAYS30, Period.ALL)
-    }
+    val reversedBuckets = remember(r?.buckets, s.detail) { if (s.detail) r?.buckets.orEmpty().asReversed() else emptyList() }
 
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 26.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalPageBottomPadding.current),
+        verticalArrangement = Arrangement.spacedBy(if (s.page == 1 && !s.detail) 0.dp else 10.dp)
     ) {
-        item {
-            if (s.detail) {
-                DetailHeader(
-                    model = model,
-                    pkg = s.app.orEmpty(),
-                    subtitle = if (r != null) {
-                        "占总用时 ${UsagePresentation.percentOf(r.total, model.display.all?.total ?: 0)} · ${UsagePresentation.periodShortLabel(s.period)}"
-                    } else {
-                        "正在读取应用记录"
-                    }
-                )
-            } else if (s.page == 0) {
-                val today = Dates.date(model.now, model.zone)
-                HindsightPageTitle(
-                    title = if (s.period == Period.TODAY && s.anchor != today) {
-                        s.anchor.format(FULL_DATE_FORMATTER)
-                    } else UsagePresentation.periodTitle(s.period),
-                    subtitle = periodSubtitle(model, r),
-                    eyebrow = "使用时间"
-                )
-            } else {
-                HindsightPageTitle(
-                    title = "应用",
-                    subtitle = if (r != null) {
-                        "${r.apps.size} 个应用 · ${durationText(r.total)}"
-                    } else {
-                        "正在读取应用记录"
-                    },
-                    eyebrow = "全部应用"
-                )
-            }
+        if (s.page == 0 || s.detail) {
+            item(key = "date") { DateNavigator(model, onPick = onPickPeriod) }
         }
-
-        item {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (s.period == Period.CUSTOM) {
-                    HindsightChip(UsagePresentation.periodShortLabel(Period.CUSTOM), true, onPickPeriod)
-                }
-                periods.forEach { period ->
-                    HindsightChip(
-                        label = UsagePresentation.periodShortLabel(period),
-                        selected = s.period == period,
-                        onClick = { model.period(period) }
-                    )
-                }
-            }
-        }
-
         notice?.let { item(key = "recording-status") { OverviewRecordingNotice(it) } }
 
         if (model.display.legacyAvailable) {
@@ -239,23 +199,29 @@ internal fun StatisticsScreen(
 
         if (r != null) {
             if (s.page == 1 && !s.detail) {
-                item { SearchAndSortCard(model) }
+                item(key = "apps-search") { SearchAndSort(model, r) }
                 if (apps.isEmpty()) {
                     item {
-                        EmptyHint(
-                            if (s.query.isNotEmpty()) "没有找到对应应用，请换个名称。"
-                            else "暂无应用记录；授权后打开其他应用，再返回补记。"
-                        )
+                        HindsightCard {
+                            Text(if (s.query.isEmpty()) "本期暂无应用记录" else "没有找到“${s.query}”",
+                                color = hindsightColors().textMuted)
+                            if (s.query.isNotEmpty()) TextButton(onClick = { model.change { it.copy(query = "") } }) {
+                                Text("清除搜索")
+                            }
+                        }
                     }
                 }
-                itemsIndexed(apps.chunked(8)) { chunkIndex, chunk ->
-                    HindsightCard(contentPadding = 12.dp) {
-                        RankedAppRows(model = model, report = r, apps = chunk, startRank = chunkIndex * 8 + 1)
+                itemsIndexed(apps, key = { _, app -> app.app }, contentType = { _, _ -> "app" }) { index, app ->
+                    GroupedReportRow(first = index == 0, last = index == apps.lastIndex) {
+                        ReportAppRow(model, r, app, index + 1)
                     }
                 }
             } else {
-                item { SummaryCard(model, r) }
-                item { UsageTrendCard(model, r, onPickPeriod) }
+                item(key = "summary") {
+                    SummaryCard(model, r, insights)
+                    if (!s.detail) OverviewInsightStrip(insights, r.window)
+                }
+                item(key = "trend") { UsageTrendCard(model, r, insights) }
             }
             if (s.detail) {
                 item {
@@ -263,8 +229,9 @@ internal fun StatisticsScreen(
                         HindsightCardTitle("数据概览")
                         Spacer(Modifier.height(16.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            MiniStat("峰值时段", durationText(r.buckets.maxOfOrNull { it.millis } ?: 0))
-                            MiniStat("记录覆盖", if (r.fullyCovered) "已覆盖" else "部分记录")
+                            val peak = remember(r.buckets) { r.buckets.filter { it.available }.maxOfOrNull { it.millis } }
+                            MiniStat("峰值时段", peak?.let(::durationText) ?: "未记录")
+                            MiniStat("记录覆盖", if (r.fullyCovered) "已覆盖" else if (peak != null) "部分记录" else "暂无记录")
                             MiniStat("应用占比", UsagePresentation.percentOf(r.total, model.display.all?.total ?: 0))
                         }
                         Spacer(Modifier.height(14.dp))
@@ -292,204 +259,195 @@ internal fun StatisticsScreen(
                     }
                 }
                 item { SectionLabel("时长明细") }
-                itemsIndexed(reversedBuckets.chunked(10)) { _, chunk ->
-                    HindsightCard(contentPadding = 14.dp) {
-                        chunk.forEachIndexed { index, bucket ->
-                            if (index > 0) HindsightDivider()
-                            Row(
-                                Modifier.padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    bucket.label,
-                                    Modifier.weight(1f),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = hindsightColors().textStrong
-                                )
-                                Text(
-                                    if (bucket.available) durationText(bucket.millis) else "未记录",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (bucket.available) hindsightColors().textStrong else hindsightColors().textFaint,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
-                }
-            } else if (s.page != 1) {
-                item {
-                    HindsightCard {
-                        HindsightCardTitle(
-                            title = "常用应用",
-                            subtitle = "${r.apps.size} 个应用 · 按使用时长排序",
-                            trailing = {
-                                TextButton(
-                                    onClick = { model.navigate(1) },
-                                    contentPadding = PaddingValues(horizontal = 4.dp)
-                                ) {
-                                    Text("查看全部", color = hindsightColors().accent)
-                                }
-                            }
+                itemsIndexed(reversedBuckets, key = { _, bucket -> bucket.start }, contentType = { _, _ -> "bucket" }) { _, bucket ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(bucket.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            if (bucket.available) durationText(bucket.millis) else "未记录",
+                            style = MaterialTheme.typography.labelLarge, color = hindsightColors().textMuted
                         )
-                        Spacer(Modifier.height(8.dp))
-                        RankedAppRows(model = model, report = r, apps = apps.take(7), startRank = 1)
                     }
+                    HindsightDivider(Modifier.padding(top = 6.dp))
                 }
-                if (s.page == 0 && model.showDesktopData) {
-                    item { CompactDesktopCard(model) }
+            } else if (s.page == 0) {
+                item(key = "ranking") {
+                    HindsightCard(contentPadding = 0.dp) {
+                        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text("常用应用", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            TextButton(onClick = { model.navigate(1) }) { Text("查看全部") }
+                        }
+                        apps.take(5).forEachIndexed { index, app ->
+                            if (index > 0) HindsightDivider()
+                            ReportAppRow(model, r, app, index + 1)
+                        }
+                        if (apps.isEmpty()) Text("本期暂无应用记录", Modifier.padding(16.dp),
+                            style = MaterialTheme.typography.bodySmall, color = hindsightColors().textMuted)
+                    }
                 }
             }
         } else {
             item { EmptyHint("正在读取已保存的记录…") }
         }
-    }
-}
-
-@Composable
-private fun RankedAppRows(
-    model: UsageModel,
-    report: UsageReport,
-    apps: List<AppTotal>,
-    startRank: Int
-) {
-    apps.forEachIndexed { offset, app ->
-        if (offset > 0) HindsightDivider()
-        RankedAppRow(
-            rank = startRank + offset,
-            model = model,
-            pkg = app.app,
-            value = app.millis,
-            total = report.total,
-            confirmed = if (model.showConfirmed) report.appQuality[app.app]?.confirmed else null,
-            inferred = if (model.showConfirmed) report.appQuality[app.app]?.inferred else null,
-            onClick = { model.openApp(app.app) }
-        )
-    }
-}
-
-@Composable
-private fun DetailHeader(model: UsageModel, pkg: String, subtitle: String) {
-    val c = hindsightColors()
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        GlassIconButton(
-            Icons.AutoMirrored.Outlined.ArrowBack,
-            contentDescription = "返回应用列表",
-            onClick = { model.navigate(1) }
-        )
-        Spacer(Modifier.width(10.dp))
-        AppIconTile(model, pkg, 44.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                model.label(pkg),
-                style = MaterialTheme.typography.headlineMedium,
-                color = c.textStrong,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            CategoryPicker(model, pkg)
-            Spacer(Modifier.height(2.dp))
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = c.textMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        if (s.page == 0 && !s.detail && model.showDesktopData) {
+            item(key = "desktop") { CompactDesktopCard(model) }
         }
     }
 }
 
 @Composable
-private fun SummaryCard(model: UsageModel, report: UsageReport) {
+private fun GroupedReportRow(first: Boolean, last: Boolean, content: @Composable () -> Unit) {
     val c = hindsightColors()
-    val s = model.selection
-    val label = when {
-        s.legacy -> "旧版累计（未分级）"
-        model.showConfirmed -> "${s.metric.label} · 已确认与候选估计"
-        else -> "${s.metric.label} · 候选估计累计"
+    val top = if (first) 16.dp else 0.dp
+    val bottom = if (last) 16.dp else 0.dp
+    val edge = RoundedCornerShape(top, top, bottom, bottom)
+    val innerTop = (top - 1.dp).coerceAtLeast(0.dp)
+    val innerBottom = (bottom - 1.dp).coerceAtLeast(0.dp)
+    Column(Modifier.fillMaxWidth().clip(edge).background(c.border)
+        .padding(start = 1.dp, end = 1.dp, top = if (first) 1.dp else 0.dp, bottom = if (last) 1.dp else 0.dp)
+        .background(c.card, RoundedCornerShape(innerTop, innerTop, innerBottom, innerBottom))) {
+        if (!first) HindsightDivider()
+        content()
     }
-    HindsightCard(
-        background = Brush.linearGradient(
-            listOf(
-                c.accentSoft.copy(alpha = if (c.dark) 0.76f else 0.9f),
-                c.peachSoft.copy(alpha = if (c.dark) 0.6f else 0.75f)
-            )
-        ),
-        contentPadding = 20.dp
+}
+
+@Composable
+private fun ReportAppRow(model: UsageModel, report: UsageReport, app: AppTotal, rank: Int) {
+    val c = hindsightColors()
+    val category = UsageInsights.categoryFor(app.app, model.categoryAssignments)
+    Row(
+        Modifier.fillMaxWidth().clickable { model.openApp(app.app) }.padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f)) {
-                Text(label, style = MaterialTheme.typography.labelMedium, color = c.textMuted)
-                Spacer(Modifier.height(7.dp))
-                BigTimeValue(
-                    millis = if (report.buckets.any { it.available }) report.total else 0L,
-                    large = true,
-                    available = report.buckets.any { it.available }
-                )
-            }
-            HindsightBadge(
-                text = when {
-                    !report.fullyCovered -> "部分记录"
-                    report.quality?.unknown?.let { it > 0 } == true -> "含未知区间"
-                    else -> "记录完整"
+        Text(rank.toString(), Modifier.widthIn(min = 16.dp), style = MaterialTheme.typography.labelSmall,
+            textAlign = TextAlign.Center, color = c.textFaint)
+        AppIconTile(model, app.app, 38.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(model.label(app.app), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                color = c.textStrong, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                RatioBar(if (report.total > 0L) app.millis.toFloat() / report.total else 0f,
+                    c.categoryColor(category), Modifier.width(40.dp), height = 5.dp)
+                Text(remember(app.millis, report.total, category) {
+                    "${UsagePresentation.percentOf(app.millis, report.total)} · ${category.label}"
                 },
-                tint = if (report.fullyCovered) c.success else c.warning,
-                background = if (report.fullyCovered) {
-                    c.success.copy(alpha = 0.1f)
-                } else {
-                    c.warning.copy(alpha = 0.12f)
+                    style = MaterialTheme.typography.labelSmall, color = c.textMuted)
+            }
+            if (model.showConfirmed) report.appQuality[app.app]?.let {
+                Text("确定 ${durationText(it.confirmed)} · 推断 ${durationText(it.inferred)}",
+                    style = MaterialTheme.typography.labelSmall, color = c.textMuted)
+            }
+        }
+        Text(durationText(app.millis), Modifier.widthIn(max = 102.dp), style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold, color = c.textStrong, textAlign = TextAlign.End)
+    }
+}
+
+internal fun overviewZeroLabel(report: UsageReport, insights: OverviewInsights?): String? {
+    if (report.total > 0L) return null
+    val cells = insights?.cells.orEmpty()
+    if (cells.isEmpty()) {
+        return if (report.buckets.isNotEmpty() && report.buckets.all { it.complete }) null else "用时未定"
+    }
+    if (cells.none { it.recorded }) return "未记录"
+    val readings = insights?.trend?.buckets.orEmpty()
+    val completeZero = readings.any { it.start < report.window.end } &&
+        readings.all { it.start >= report.window.end || it.available } && cells.none { it.missing }
+    return if (completeZero) null else "用时未定"
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SummaryCard(model: UsageModel, report: UsageReport, insights: OverviewInsights?) {
+    val colors = hindsightColors()
+    val selection = model.selection
+    val overview = selection.page == 0 && !selection.detail && !selection.legacy
+    val zeroLabel = remember(report, insights, overview) { if (overview) overviewZeroLabel(report, insights) else null }
+    val available = if (overview) zeroLabel == null else remember(report.buckets) { report.buckets.any { it.available } }
+    val assignments = model.categoryAssignments
+    val categoryTotals = remember(report.apps, assignments, selection.detail) {
+        if (selection.detail) emptyList() else UsageInsights.categories(report.apps, assignments)
+    }
+    var showDetails by rememberSaveable { mutableStateOf(false) }
+    val label = if (selection.legacy) "旧版累计（未分级）" else selection.metric.label
+    if (selection.detail) {
+        HindsightCard(contentPadding = 14.dp) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                AppIconTile(model, selection.app.orEmpty(), 46.dp)
+                Column(Modifier.weight(1f).clickable { showDetails = true }) {
+                    Text(if (available) durationText(report.total) else "用时未定",
+                        style = MaterialTheme.typography.headlineMedium, color = colors.textStrong)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("占总用时 ${UsagePresentation.percentOf(report.total, model.display.all?.total ?: 0)}",
+                            style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+                        Spacer(Modifier.width(3.dp))
+                        Icon(Icons.Outlined.Info, "查看统计口径", Modifier.size(13.dp), tint = colors.textMuted)
+                    }
                 }
-            )
+                CategoryPicker(model, selection.app.orEmpty())
+            }
         }
-        Spacer(Modifier.height(16.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            MiniStat(
-                if (s.period == Period.TODAY) "按小时统计" else "已记录日均",
-                if (s.period == Period.TODAY) "${report.buckets.count { it.available }} 个时段"
-                else durationText(report.total / model.display.recordedDays.coerceAtLeast(1))
-            )
-            MiniStat(
-                if (s.detail) "记录天数" else "应用",
-                if (s.detail) "${model.display.recordedDays} 天" else "${report.apps.size}"
-            )
-            MiniStat(
-                if (s.detail) "占总用时" else "记录范围",
-                if (s.detail) UsagePresentation.percentOf(report.total, model.display.all?.total ?: 0)
-                else UsagePresentation.windowLabel(report.window, model.zone, Dates.date(model.now, model.zone).year)
-            )
+    } else {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Row(Modifier.clickable { showDetails = true }.heightIn(min = 36.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(label, style = MaterialTheme.typography.labelLarge, color = colors.textMuted)
+                    Icon(Icons.Outlined.Info, "查看统计口径", Modifier.size(14.dp), tint = colors.textMuted)
+                }
+                if (zeroLabel != null) {
+                    Text(zeroLabel, style = MaterialTheme.typography.headlineLarge, color = colors.textMuted)
+                } else if (available && (report.total >= 3_600_000_000L || LocalDensity.current.fontScale > 1.25f)) {
+                    Text(durationText(report.total), style = MaterialTheme.typography.headlineLarge, color = colors.textStrong)
+                } else {
+                    BigTimeValue(report.total, large = true, available = available)
+                }
+            }
+            Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable { model.navigate(4) }.padding(6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                CategoryDonut(categoryTotals, report.total, available, Modifier.size(64.dp),
+                    centerLabel = if (available) "${categoryTotals.size}类" else "—")
+                Text("查看分类", style = MaterialTheme.typography.labelSmall, color = colors.accentDeep)
+            }
         }
-        report.quality?.let {
-            Spacer(Modifier.height(14.dp))
-            HindsightDivider()
-            Spacer(Modifier.height(11.dp))
-            QualityStatus(report)
+    }
+    if (showDetails) {
+        ModalBottomSheet(onDismissRequest = { showDetails = false }, containerColor = colors.card) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("统计口径", style = MaterialTheme.typography.titleLarge)
+                Text(when {
+                    selection.legacy -> "使用旧版算法保留的历史用时。"
+                    model.showConfirmed -> "本期累计包含已确认和候选估计时长。"
+                    else -> "本期累计采用候选估计时长。"
+                }, color = colors.textMuted)
+                Text("记录范围 · " + UsagePresentation.windowLabel(report.window, model.zone, Dates.date(model.now, model.zone).year))
+                Text("有记录 ${model.display.recordedDays} 天 · ${report.apps.size} 个应用")
+                if (available && model.display.recordedDays > 0) {
+                    Text("已记录日均 · " + durationText(report.total / model.display.recordedDays))
+                }
+                QualityStatus(report)
+                TextButton(onClick = { showDetails = false }) { Text("完成") }
+            }
         }
     }
 }
 
 @Composable
-private fun UsageTrendCard(model: UsageModel, report: UsageReport, onPickPeriod: () -> Unit) {
+private fun UsageTrendCard(model: UsageModel, report: UsageReport, insights: OverviewInsights?) {
     val c = hindsightColors()
     val s = model.selection
     val today = Dates.date(model.now, model.zone)
-    HindsightCard {
-        HindsightCardTitle(
-            title = "使用趋势",
-            subtitle = UsagePresentation.windowLabel(report.window, model.zone, today.year)
-        )
-        Spacer(Modifier.height(10.dp))
-        UnderlineTabs(
-            labels = listOf("柱状", "折线"),
-            selected = if (s.line) 1 else 0,
-            onSelect = { index -> model.change { it.copy(line = index == 1) } }
-        )
-        Spacer(Modifier.height(10.dp))
+    HindsightCard(contentPadding = 14.dp) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            DateNavigator(
-                model = model,
-                modifier = Modifier.weight(1f),
-                onPick = onPickPeriod
+            Text(if (s.detail) "单应用趋势" else "使用趋势", Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium, color = c.textStrong)
+            UnderlineTabs(
+                labels = listOf("柱状", "折线"), selected = if (s.line) 1 else 0,
+                onSelect = { index -> model.change { it.copy(line = index == 1) } }
             )
         }
         if (s.period == Period.ALL) {
@@ -505,20 +463,15 @@ private fun UsageTrendCard(model: UsageModel, report: UsageReport, onPickPeriod:
             }
         }
         Spacer(Modifier.height(6.dp))
-        UsageChart(report.buckets, line = s.line)
-        Spacer(Modifier.height(12.dp))
-        HindsightDivider()
-        Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        val overview=s.page==0 && !s.detail && !s.legacy
+        val trend = if(overview && insights?.trend!=null)insights.trend else remember(
+            report.buckets, report.window, s.period, model.now, model.zone, overview
+        ) {
+            val buckets=UsagePresentation.trendBuckets(report, s.period, model.now, model.zone)
+            if(overview)uncheckedOverviewTrend(buckets,model.now) else OverviewTrend(buckets,emptyMap())
+        }
+        UsageChart(trend.buckets, line = s.line, now = model.now, leftCaptions = trend.captions) {
             StatusDot("本期使用", c.accent)
-            Spacer(Modifier.width(16.dp))
-            Text(
-                if (report.fullyCovered) "缺口与未来时段保持空白" else "含推断或未知区间 · 缺口不画成零",
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.labelSmall,
-                color = c.textFaint,
-                textAlign = TextAlign.End
-            )
         }
         if (s.anchor < today && s.period != Period.ALL && s.period != Period.CUSTOM) {
             TextButton(
@@ -546,29 +499,29 @@ internal fun DateNavigator(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        Surface(
+            onClick = onPick,
+            modifier = Modifier.weight(1f).heightIn(min = 44.dp).semantics { contentDescription = "选择统计周期" },
+            shape = RoundedCornerShape(8.dp),
+            color = androidx.compose.ui.graphics.Color.Transparent
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(AppIcons.CalendarMonth, null, Modifier.size(16.dp), tint = c.textMuted)
+                Text(
+                    model.display.report?.let { UsagePresentation.windowLabel(it.window, model.zone, today.year) } ?: "正在读取",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = c.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
         DateNavButton(
             icon = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
             description = "上一周期",
             enabled = s.period != Period.ALL && s.period != Period.CUSTOM,
             onClick = { model.move(-1) }
         )
-        Surface(
-            onClick = onPick,
-            modifier = Modifier.weight(1f).height(38.dp).semantics { contentDescription = "选择统计周期" },
-            shape = RoundedCornerShape(12.dp),
-            color = c.control,
-            border = BorderStroke(1.dp, c.border)
-        ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
-                Text(
-                    model.display.report?.let { UsagePresentation.windowLabel(it.window, model.zone, today.year) } ?: "正在读取",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = c.textStrong,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
         DateNavButton(
             icon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
             description = "下一周期",
@@ -588,10 +541,8 @@ private fun DateNavButton(
     val c = hindsightColors()
     Box(
         Modifier
-            .size(38.dp)
+            .size(44.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(c.control)
-            .border(1.dp, c.border, RoundedCornerShape(12.dp))
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -605,65 +556,16 @@ private fun DateNavButton(
 }
 
 @Composable
-private fun SearchAndSortCard(model: UsageModel) {
-    val c = hindsightColors()
+private fun SearchAndSort(model: UsageModel, report: UsageReport) {
     val s = model.selection
-    HindsightCard(contentPadding = 14.dp) {
-        OutlinedTextField(
-            value = s.query,
-            onValueChange = { query -> model.change { it.copy(query = query) } },
-            label = { Text("搜索应用") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            leadingIcon = { Icon(Icons.Outlined.Search, null, tint = c.textFaint) },
-            trailingIcon = {
-                if (s.query.isNotEmpty()) {
-                    IconButton(onClick = { model.change { it.copy(query = "") } }) {
-                        Icon(Icons.Outlined.Close, "清除搜索", tint = c.textMuted)
-                    }
-                }
-            },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = c.accent.copy(alpha = 0.55f),
-                unfocusedBorderColor = c.border,
-                focusedContainerColor = c.card,
-                unfocusedContainerColor = c.card,
-                cursorColor = c.accent,
-                focusedLabelColor = c.accent,
-                unfocusedLabelColor = c.textMuted
-            )
-        )
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (s.nameSort) "按名称排序" else "按时长排序",
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.labelSmall,
-                color = c.textMuted
-            )
-            TextButton(
-                onClick = { model.change { it.copy(nameSort = !it.nameSort) } },
-                contentPadding = PaddingValues(horizontal = 8.dp)
-            ) {
-                Icon(AppIcons.SwapVert, null, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(5.dp))
-                Text("切换排序")
-            }
+    Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("${report.apps.size} 个应用 · 共 ${durationText(report.total)}", Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall, color = hindsightColors().textMuted)
+            UnderlineTabs(listOf("按时长", "按名称"), if (s.nameSort) 1 else 0,
+                { index -> model.change { it.copy(nameSort = index == 1) } })
         }
+        HindsightSearchField(s.query, { query -> model.change { it.copy(query = query) } }, "搜索应用名称…")
     }
-}
-
-@Composable
-private fun periodSubtitle(model: UsageModel, report: UsageReport?): String {
-    val window = report?.window
-    val range = window?.let {
-        UsagePresentation.windowLabel(it, model.zone, Dates.date(model.now, model.zone).year)
-    } ?: "正在读取"
-    val coverage = when {
-        report == null -> "正在读取记录"
-        !report.fullyCovered -> "含推断或未知区间 · 缺口不画成零"
-        else -> "截至 ${Instant.ofEpochMilli(model.now).atZone(model.zone).format(AS_OF_TIME_FORMATTER)}"
-    }
-    return "$range · $coverage"
 }

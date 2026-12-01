@@ -11,7 +11,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin%20%7C%20Compose%20%7C%20Room-7F52FF?style=flat-square)](#技術棧與從原始碼建置)
 [![License](https://img.shields.io/badge/License-GPL--3.0--only-blue?style=flat-square)](LICENSE)
 
-[下載最新正式版](https://github.com/vanvan-program/usagetime/releases/latest) · [0.4.24 更新說明](docs/RELEASE-0.4.24.md) · [歷史更新紀錄](CHANGELOG.md) · [桌面同步說明](docs/SYNC.md) · [統計口徑說明](docs/STATISTICS-0.3.11.md) · [資料庫說明](docs/DATABASE-0.3.12.md) · [問題回報](https://github.com/vanvan-program/usagetime/issues)
+[下載最新正式版](https://github.com/vanvan-program/usagetime/releases/latest) · [0.4.26 更新說明](docs/RELEASE-0.4.26.md) · [歷史更新紀錄](CHANGELOG.md) · [桌面同步說明](docs/SYNC.md) · [統計口徑說明](docs/STATISTICS-0.3.11.md) · [資料庫說明](docs/DATABASE-0.3.12.md) · [問題回報](https://github.com/vanvan-program/usagetime/issues)
 
 </div>
 
@@ -37,7 +37,7 @@
   - 至少保留最近 90 個完整自然日及今日的本機明細，並長期保存每日雙指標彙總；支援增量補記、失敗重試與受保護的清理流程。
   - 支援本機 JSON / gzip 完整備份 v3（含長期彙總與選用分類，相容 v1/v2）、CSV 匯出、資料庫還原保護與隔離範例模式。
 - **應用程式內檢查更新**：於「設定 → 關於用時記」手動檢查 GitHub Releases，支援程式內下載與自動切換鏡像來源（自動 / 國內鏡像優先 / 僅 GitHub）。
-- **自適應介面**：手機端採用低飽和薰衣草紫主題、描邊卡片與懸浮底欄；寬螢幕裝置自動切換側邊導覽。
+- **自適應介面**　手機採用淺紫色主題、圓角描邊卡片、固定週期選擇列及五項懸浮底部導覽。寬螢幕裝置會切換為側邊導覽。
 
 ## 統計口徑說明
 

@@ -1,23 +1,26 @@
 package dev.usagetime.app
 
-import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Shader
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
@@ -30,34 +33,36 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.usagetime.core.Bucket
@@ -75,7 +80,10 @@ private val TOP_HOUR_STEPS = doubleArrayOf(
 )
 
 @Composable
-fun UsageChart(left: List<Bucket>, right: List<Bucket>? = null, line: Boolean = false) {
+fun UsageChart(
+    left: List<Bucket>, right: List<Bucket>? = null, line: Boolean = false,
+    now: Long? = null, leftCaptions:Map<Long,String> = emptyMap(), legend: (@Composable RowScope.() -> Unit)? = null
+) {
     val count = max(left.size, right?.size ?: 0)
     if (count == 0) {
         Text(
@@ -91,26 +99,30 @@ fun UsageChart(left: List<Bucket>, right: List<Bucket>? = null, line: Boolean = 
         mutableIntStateOf(
             left.indexOfLast { it.available }.takeIf { it >= 0 }
                 ?: right?.indexOfLast { it.available }?.takeIf { it >= 0 }
+                ?: left.indexOfLast { now != null && it.start < now }.takeIf { it >= 0 }
                 ?: (count - 1)
         )
     }
-    var entered by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { entered = true }
-    // Dense charts would repaint thousands of marks on every reveal frame.
     val reveal = if (count <= DETAILED_BUCKET_LIMIT) {
-        animateFloatAsState(
-            targetValue = if (entered) 1f else 0f,
-            animationSpec = tween(220),
-            label = "chartReveal"
-        )
+        val signature = "${left.firstOrNull()?.start}/${left.lastOrNull()?.end}/${right?.firstOrNull()?.start}/$line"
+        var lastDisplayed by rememberSaveable { mutableStateOf(signature) }
+        remember { Animatable(1f) }.also { animation ->
+            LaunchedEffect(signature) {
+                if (lastDisplayed == signature) return@LaunchedEffect
+                lastDisplayed = signature
+                animation.snapTo(if (line) 0.35f else 0.82f)
+                animation.animateTo(1f, tween(170))
+            }
+        }
     } else null
 
     val density = LocalDensity.current
-    val textSize = with(density) { 10.sp.toPx() }
-    val paint = remember(c.textFaint, textSize) {
+    val textSize = with(density) { 11.sp.toPx() }
+    val paint = remember(c.textMuted, textSize) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = c.textFaint.toArgb()
+            color = c.textMuted.toArgb()
             this.textSize = textSize
+            fontFeatureSettings = "tnum"
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
         }
     }
@@ -121,15 +133,7 @@ fun UsageChart(left: List<Bucket>, right: List<Bucket>? = null, line: Boolean = 
         val top = TOP_HOUR_STEPS.firstOrNull { it >= maxHours } ?: (ceil(maxHours / 100) * 100)
         top to (top * 3_600_000)
     }
-    val selectedBarBrush = remember(c.accent, c.accentDeep) {
-        Brush.verticalGradient(listOf(c.accent, c.accentDeep))
-    }
-    val barBrush = remember(c.accent) {
-        Brush.verticalGradient(listOf(c.accent.copy(alpha = 0.88f), c.accent.copy(alpha = 0.42f)))
-    }
-    val compareBarBrush = remember(c.accent) {
-        Brush.verticalGradient(listOf(c.accent.copy(alpha = 0.92f), c.accent.copy(alpha = 0.45f)))
-    }
+    val barColor = if (right == null) c.accent.copy(alpha = 0.55f) else c.accent
     val gridDash = remember(density) {
         PathEffect.dashPathEffect(floatArrayOf(with(density) { 2.dp.toPx() }, with(density) { 4.dp.toPx() }))
     }
@@ -144,30 +148,25 @@ fun UsageChart(left: List<Bucket>, right: List<Bucket>? = null, line: Boolean = 
     }
     val compareStroke = remember(density) { Stroke(width = with(density) { 1.4.dp.toPx() }) }
     val dotRingStroke = remember(density) { Stroke(with(density) { 1.5.dp.toPx() }) }
-    val highlightCorner = remember(density) {
-        val px = with(density) { 2.dp.toPx() }
-        CornerRadius(px, px)
-    }
     val compareCorner = remember(density) {
         val px = with(density) { 5.dp.toPx() }
         CornerRadius(px, px)
     }
-    val labelIndices = remember(count) {
-        if (count <= 6) {
-            (0 until count).toList()
-        } else {
-            listOf(0, count / 4, count / 2, count * 3 / 4, count - 1).distinct()
-        }
+    val labelIndices = remember(count, density.fontScale) {
+        if (count <= 7 && density.fontScale <= 1.2f) (0 until count).toList()
+        else listOf(0, count / 3, count * 2 / 3, count - 1).distinct()
     }
 
     Column {
-        Spacer(
+        FloatingChartReading(left, right, selection, count, now, leftCaptions)
+        Spacer(Modifier.height(4.dp))
+        Box(
             Modifier
                 .fillMaxWidth()
-                .height(190.dp)
+                .height(154.dp)
                 .semantics {
                     val index = selection.intValue
-                    val (label, value) = pointText(left.getOrNull(index), right?.getOrNull(index), right != null)
+                    val (label, value) = pointText(left.getOrNull(index), right?.getOrNull(index), right != null, now,leftCaptions)
                     val style = if (line) "折线图" else "柱状图"
                     contentDescription = "${style}。${label}，${value}。点击或滑动查看各时段。"
                     progressBarRangeInfo = ProgressBarRangeInfo(
@@ -190,6 +189,8 @@ fun UsageChart(left: List<Bucket>, right: List<Bucket>? = null, line: Boolean = 
                         selection.intValue = bucketAt(change.position.x, count)
                     }
                 }
+        ) {
+            Spacer(Modifier.matchParentSize().graphicsLayer()
                 .drawWithCache {
                     val leftInset = 42.dp.toPx()
                     val rightInset = 8.dp.toPx()
@@ -223,15 +224,11 @@ fun UsageChart(left: List<Bucket>, right: List<Bucket>? = null, line: Boolean = 
                     val labelBaselineY = size.height - 5.dp.toPx()
                     val dotRadius = 3.5.dp.toPx()
                     val minBarHeight = 1.5.dp.toPx()
-                    val highlightMinHeight = 8.dp.toPx()
-                    val highlightInset = 3.dp.toPx()
-                    val highlightThickness = 2.dp.toPx()
                     val bar = min(24.dp.toPx(), slot * if (right == null) 0.58f else 0.34f)
                     val corner = min(6.dp.toPx(), bar / 2)
                     val singleCornerRadius = CornerRadius(corner, corner)
                     val compareFill = c.peach.copy(alpha = 0.16f)
                     val compareOutline = c.peach.copy(alpha = 0.72f)
-                    val selectionFill = c.accent.copy(alpha = if (c.dark) 0.09f else 0.055f)
 
                     fun seriesPath(points: List<Bucket>, progress: Float): Path {
                         val path = Path()
@@ -278,23 +275,12 @@ fun UsageChart(left: List<Bucket>, right: List<Bucket>? = null, line: Boolean = 
                     val denseBarPaint = denseBarSegments?.let {
                         Paint().apply {
                             strokeWidth = 1f
-                            shader = LinearGradient(
-                                0f, 0f, 0f, size.height.coerceAtLeast(1f),
-                                c.accent.copy(alpha = 0.88f).toArgb(),
-                                c.accent.copy(alpha = 0.42f).toArgb(),
-                                Shader.TileMode.CLAMP
-                            )
+                            color = barColor.toArgb()
                         }
                     }
 
                     onDrawBehind {
                         val progress = reveal?.value ?: 1f
-                        val selectedIndex = selection.intValue
-                        drawRect(
-                            color = selectionFill,
-                            topLeft = Offset(leftInset + slot * (selectedIndex + 0.08f), topInset),
-                            size = Size(slot * 0.84f, chartHeight)
-                        )
 
                         paint.textAlign = Paint.Align.LEFT
                         val canvas = drawContext.canvas.nativeCanvas
@@ -315,14 +301,14 @@ fun UsageChart(left: List<Bucket>, right: List<Bucket>? = null, line: Boolean = 
 
                         fun drawSeries(points: List<Bucket>, fullPath: Path, color: Color, dashed: Boolean) {
                             drawPath(
-                                if (progress == 1f) fullPath else seriesPath(points, progress),
+                                fullPath,
                                 color,
                                 style = if (dashed) dashedLineStroke else solidLineStroke
                             )
                             if (count > DETAILED_BUCKET_LIMIT) return
                             points.forEachIndexed { index, bucket ->
                                 if (bucket.available) {
-                                    val point = Offset(x(index), pointY(bucket.millis, progress))
+                                    val point = Offset(x(index), pointY(bucket.millis, 1f))
                                     drawCircle(if (dashed) c.card else color, dotRadius, point)
                                     if (dashed) drawCircle(color, dotRadius, point, style = dotRingStroke)
                                 }
@@ -334,36 +320,24 @@ fun UsageChart(left: List<Bucket>, right: List<Bucket>? = null, line: Boolean = 
                             val center = x(index)
                             val height = (rawHeight * progress).coerceAtLeast(minBarHeight)
                             val inset = if (right == null) bar / 2 else bar * 1.05f
-                            val brush = when {
-                                right != null -> compareBarBrush
-                                index == selectedIndex -> selectedBarBrush
-                                else -> barBrush
-                            }
                             drawRoundRect(
-                                brush = brush,
+                                color = barColor,
                                 topLeft = Offset(center - inset, baseline - height),
                                 size = Size(bar, height),
                                 cornerRadius = if (right == null) singleCornerRadius else compareCorner
                             )
-                            if (right == null && index == selectedIndex && height > highlightMinHeight) {
-                                drawRoundRect(
-                                    color = Color.White.copy(alpha = 0.32f),
-                                    topLeft = Offset(center - bar * 0.26f, baseline - height + highlightInset),
-                                    size = Size(bar * 0.52f, highlightThickness),
-                                    cornerRadius = highlightCorner
-                                )
-                            }
                         }
 
                         if (leftPath != null) {
-                            drawSeries(left, leftPath, c.accent, dashed = false)
-                            if (right != null && rightPath != null) {
-                                drawSeries(right, rightPath, c.peach, dashed = true)
+                            clipRect(right = if (progress == 1f) size.width else leftInset + chartWidth * progress) {
+                                drawSeries(left, leftPath, c.accent, dashed = false)
+                                if (right != null && rightPath != null) {
+                                    drawSeries(right, rightPath, c.peach, dashed = true)
+                                }
                             }
                         } else if (leftBars != null) {
                             if (denseBarSegments != null && denseBarPaint != null) {
                                 canvas.drawLines(denseBarSegments, denseBarPaint)
-                                drawLeftBar(selectedIndex, leftBars[selectedIndex])
                                 return@onDrawBehind
                             }
                             for (index in 0 until count) {
@@ -381,8 +355,35 @@ fun UsageChart(left: List<Bucket>, right: List<Bucket>? = null, line: Boolean = 
                     }
                 }
         )
-        Spacer(Modifier.height(8.dp))
-        ChartPointControls(left, right, line, selection, count)
+            Spacer(Modifier.matchParentSize().drawWithCache {
+                val inset = 42.dp.toPx()
+                val slot = (size.width - inset - 8.dp.toPx()).coerceAtLeast(1f) / count
+                val top = 10.dp.toPx()
+                val baseline = size.height - 27.dp.toPx()
+                val barWidth = min(24.dp.toPx(), slot * 0.58f)
+                val corner = CornerRadius(min(6.dp.toPx(), barWidth / 2))
+                onDrawBehind {
+                    val index = selection.intValue
+                    val bucket = left.getOrNull(index) ?: right?.getOrNull(index)
+                    val centerX = inset + slot * (index + 0.5f)
+                    val value = bucket?.takeIf { it.available }?.millis
+                    val barHeight = ((value ?: 0L) / maxMs * (baseline - top)).toFloat()
+                    val markY = if (value == null) (baseline + top) / 2 else baseline - barHeight
+                    drawLine(c.textFaint, Offset(centerX, top), Offset(centerX, baseline), pathEffect = gridDash)
+                    if (bucket != null && (now == null || bucket.start < now)) {
+                        if (value == null) {
+                            drawCircle(c.textMuted, 3.dp.toPx(), Offset(centerX, markY), style = dotRingStroke)
+                        } else if (line || right != null || value == 0L) {
+                            drawCircle(c.accent, 3.5.dp.toPx(), Offset(centerX, markY))
+                        } else {
+                            val height = (barHeight * (reveal?.value ?: 1f)).coerceAtLeast(1.5.dp.toPx())
+                            drawRoundRect(c.accent, Offset(centerX - barWidth / 2, baseline-height), Size(barWidth,height), corner)
+                        }
+                    }
+                }
+            })
+        }
+        ChartPointControls(selection, count, legend)
     }
 }
 
@@ -392,74 +393,108 @@ private fun PointerInputScope.bucketAt(x: Float, count: Int): Int {
     return (((x - start) / width) * count).toInt().coerceIn(0, count - 1)
 }
 
-private fun pointText(left: Bucket?, right: Bucket?, comparing: Boolean): Pair<String, String> {
-    fun value(bucket: Bucket?) = if (bucket?.available == true) durationText(bucket.millis) else "未记录"
+private fun chartValue(bucket: Bucket?, now: Long?, captions: Map<Long, String> = emptyMap()): String = when {
+    bucket != null && now != null && bucket.start >= now -> "尚未到达"
+    bucket?.available == true -> durationText(bucket.millis)
+    bucket != null -> captions[bucket.start] ?: "未记录"
+    else -> "未记录"
+}
+
+internal fun pointText(left: Bucket?, right: Bucket?, comparing: Boolean, now: Long?, leftCaptions: Map<Long,String> = emptyMap()): Pair<String, String> {
     val label = left?.label ?: right?.label.orEmpty()
-    return label to if (comparing) "统计 ${value(left)}  ·  对照 ${value(right)}" else value(left)
+    val current = chartValue(left, now, leftCaptions)
+    return label to if (comparing) "统计 ${current}  ·  对照 ${chartValue(right, now)}" else current
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FloatingChartReading(
+    left: List<Bucket>, right: List<Bucket>?, selection: MutableIntState, count: Int,
+    now: Long?, leftCaptions: Map<Long, String>
+) {
+    val index = selection.intValue
+    val current = left.getOrNull(index)
+    val reference = right?.getOrNull(index)
+    val label = current?.label ?: reference?.label.orEmpty()
+    val reading = remember(current, now, leftCaptions) { chartValue(current, now, leftCaptions) }
+    val colors = hindsightColors()
+    val shape = RoundedCornerShape(9.dp)
+    Layout(
+        modifier = Modifier.fillMaxWidth(),
+        content = {
+            if (right == null) {
+                Text(
+                    "$label · $reading",
+                    Modifier.background(colors.accentSoft, shape).border(1.dp, colors.accent.copy(alpha = .18f), shape)
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = colors.accentDeep
+                )
+            } else {
+                val prior = remember(reference, now) { chartValue(reference, now) }
+                FlowRow(
+                    Modifier.background(colors.cardElevated, shape).border(1.dp, colors.border, shape)
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(label, color = colors.textMuted, style = MaterialTheme.typography.labelMedium)
+                    ChartReadingDot(colors.accent, reading)
+                    ChartReadingDot(colors.peach, prior)
+                }
+            }
+        }
+    ) { children, constraints ->
+        val chip = children.single().measure(constraints.copy(minWidth = 0))
+        val width = constraints.maxWidth
+        val start = 42.dp.toPx()
+        val step = (width - start - 8.dp.toPx()).coerceAtLeast(1f) / count
+        val offset = (start + step * (index + .5f) - chip.width / 2f).roundToInt()
+        layout(width, chip.height) {
+            chip.place(offset.coerceIn(0, (width - chip.width).coerceAtLeast(0)), 0)
+        }
+    }
+}
+
+@Composable
+private fun ChartReadingDot(color: Color, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Spacer(Modifier.size(7.dp).background(color, CircleShape))
+        Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+            color = hindsightColors().textStrong)
+    }
 }
 
 @Composable
 private fun ChartPointControls(
-    left: List<Bucket>,
-    right: List<Bucket>?,
-    line: Boolean,
-    selection: MutableIntState,
-    count: Int
+    selection: MutableIntState, count: Int, legend: (@Composable RowScope.() -> Unit)?
 ) {
     val c = hindsightColors()
-    var selected by selection
-    val (selectedLabel, selectedValue) = pointText(left.getOrNull(selected), right?.getOrNull(selected), right != null)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(c.fill)
-            .padding(start = 12.dp, top = 7.dp, bottom = 7.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            Modifier
-                .size(7.dp)
-                .clip(CircleShape)
-                .background(if (line) c.accent else c.accent.copy(alpha = 0.78f))
-        )
-        Spacer(Modifier.width(7.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                selectedLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = c.textFaint,
-                maxLines = 1
-            )
-            Text(
-                selectedValue,
-                style = MaterialTheme.typography.labelLarge,
-                color = c.textStrong,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2
-            )
-        }
+    val hasPrevious by remember(selection) { derivedStateOf { selection.intValue > 0 } }
+    val hasNext by remember(selection, count) { derivedStateOf { selection.intValue < count - 1 } }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (legend != null) legend()
+        Spacer(Modifier.weight(1f))
         IconButton(
-            onClick = { selected = (selected - 1).coerceAtLeast(0) },
-            enabled = selected > 0,
-            modifier = Modifier.size(32.dp)
+            onClick = { selection.intValue = (selection.intValue - 1).coerceAtLeast(0) },
+            enabled = hasPrevious,
+            modifier = Modifier.size(44.dp)
         ) {
             Icon(
                 Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
                 "上一个数据点",
-                tint = if (selected > 0) c.textMuted else c.textFaint.copy(alpha = 0.45f),
+                tint = if (hasPrevious) c.textMuted else c.textFaint.copy(alpha = 0.45f),
                 modifier = Modifier.size(18.dp)
             )
         }
         IconButton(
-            onClick = { selected = (selected + 1).coerceAtMost(count - 1) },
-            enabled = selected < count - 1,
-            modifier = Modifier.size(32.dp)
+            onClick = { selection.intValue = (selection.intValue + 1).coerceAtMost(count - 1) },
+            enabled = hasNext,
+            modifier = Modifier.size(44.dp)
         ) {
             Icon(
                 Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                 "下一个数据点",
-                tint = if (selected < count - 1) c.textMuted else c.textFaint.copy(alpha = 0.45f),
+                tint = if (hasNext) c.textMuted else c.textFaint.copy(alpha = 0.45f),
                 modifier = Modifier.size(18.dp)
             )
         }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,14 +33,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.usagetime.core.Dates
+import dev.usagetime.core.Period
+import dev.usagetime.core.UsageReport
 import dev.usagetime.core.durationText
 import java.time.LocalDate
 import java.time.ZoneId
@@ -68,6 +73,8 @@ internal fun CompareScreen(model: UsageModel) {
     }
     val r = model.display.report
     val other = model.display.other
+    val currentUnavailable = remember(r) { r?.unavailableTotalLabel() }
+    val otherUnavailable = remember(other) { other?.unavailableTotalLabel() }
     val changes = remember(r?.apps, other?.apps) {
         UsagePresentation.compareAppDeltas(r?.apps.orEmpty(), other?.apps.orEmpty())
     }
@@ -81,39 +88,54 @@ internal fun CompareScreen(model: UsageModel) {
 
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 26.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalPageBottomPadding.current),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            HindsightPageTitle(
-                title = "周期对比",
-                subtitle = "同进度比较周与月的变化，先看总量，再看应用差异。",
-                eyebrow = "时间对照"
-            )
-        }
-        item {
-            HindsightCard {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    HindsightPillChip("周对比", !s.monthly) {
-                        model.change {
-                            it.copy(
-                                monthly = false,
-                                compareA = today,
-                                compareB = today.minusWeeks(1)
-                            )
+            HindsightCard(contentPadding = 14.dp) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    UnderlineTabs(listOf("周对比", "月对比"), if (s.monthly) 1 else 0, { index ->
+                        val monthly = index == 1
+                        if (monthly != s.monthly) model.change {
+                            it.copy(monthly = monthly, compareA = today,
+                                compareB = if (monthly) today.minusMonths(1) else today.minusWeeks(1))
                         }
+                    })
+                    UnderlineTabs(listOf("同期", "完整周期"), if (s.same) 0 else 1, { index ->
+                        model.change { it.copy(same = index == 0) }
+                    })
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    CompareDateCard(
+                        label = "统计$unit",
+                        date = s.compareA,
+                        month = s.monthly,
+                        other = false,
+                        zone = model.zone,
+                        referenceYear = today.year,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        pickingOther = false
                     }
-                    Spacer(Modifier.width(8.dp))
-                    HindsightPillChip("月对比", s.monthly) {
-                        model.change {
-                            it.copy(
-                                monthly = true,
-                                compareA = today,
-                                compareB = today.minusMonths(1)
-                            )
-                        }
+                    CompareDateCard(
+                        label = "对照$unit",
+                        date = s.compareB,
+                        month = s.monthly,
+                        other = true,
+                        zone = model.zone,
+                        referenceYear = today.year,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        pickingOther = true
                     }
-                    Spacer(Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (s.same) "按已过去的天数与时刻对齐" else "按完整自然周期对比",
+                        Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = c.textMuted)
                     Box {
                         OutlinedButton(
                             onClick = { menu = true },
@@ -150,117 +172,71 @@ internal fun CompareScreen(model: UsageModel) {
                         }
                     }
                 }
-                Spacer(Modifier.height(14.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    CompareDateCard(
-                        label = "统计$unit",
-                        date = s.compareA,
-                        month = s.monthly,
-                        other = false,
-                        zone = model.zone,
-                        referenceYear = today.year,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        pickingOther = false
-                    }
-                    CompareDateCard(
-                        label = "对照$unit",
-                        date = s.compareB,
-                        month = s.monthly,
-                        other = true,
-                        zone = model.zone,
-                        referenceYear = today.year,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        pickingOther = true
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    HindsightPillChip("同期进度", s.same) { model.change { it.copy(same = true) } }
-                    Spacer(Modifier.width(8.dp))
-                    HindsightPillChip("完整周期", !s.same) { model.change { it.copy(same = false) } }
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    if (s.same) "按已过去的天数与时刻对齐" else "当前周期未结束时，完整周期比较存在进度差异",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.textMuted
-                )
             }
         }
         if (r != null && other != null) {
             item {
                 val diff = r.total - other.total
-                val canCompare = r.buckets.any { it.available } && other.buckets.any { it.available }
+                val canCompare = currentUnavailable == null && otherUnavailable == null
                 val partial = !r.fullyCovered || !other.fullyCovered
+                var showQuality by rememberSaveable(r.window.start, other.window.start) { mutableStateOf(false) }
                 HindsightCard(
+                    contentPadding = 14.dp,
                     background = Brush.linearGradient(
-                        listOf(
-                            c.accentSoft.copy(alpha = if (c.dark) 0.7f else 0.88f),
-                            c.peachSoft.copy(alpha = if (c.dark) 0.58f else 0.72f)
-                        )
+                        listOf(c.accentSoft, c.peachSoft)
                     )
                 ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "统计$unit",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = c.accent
-                            )
-                            Spacer(Modifier.height(5.dp))
-                            BigTimeValue(r.total, available = r.buckets.any { it.available })
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                "对照$unit",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = c.peach
-                            )
-                            Spacer(Modifier.height(5.dp))
-                            BigTimeValue(other.total, available = other.buckets.any { it.available })
-                        }
+                        CompareTotal("统计$unit", currentUnavailable ?: durationText(r.total), c.accentDeep, Modifier.weight(1f))
+                        CompareTotal("对照$unit", otherUnavailable ?: durationText(other.total), c.peachDeep, Modifier.weight(1f))
                     }
                     Spacer(Modifier.height(14.dp))
                     HindsightDivider()
                     Spacer(Modifier.height(11.dp))
-                    Text(
-                        UsagePresentation.comparisonHeadline(diff, canCompare, partial),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = c.textStrong
-                    )
-                    Text(
-                        UsagePresentation.comparisonDeltaPercent(r.total, other.total, canCompare),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (diff <= 0) c.success else c.warning
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    QualityStatus(r, "统计周期")
-                    Spacer(Modifier.height(6.dp))
-                    QualityStatus(other, "对照周期")
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(UsagePresentation.comparisonHeadline(diff, canCompare, partial), Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleSmall, color = c.textStrong)
+                        if (canCompare) {
+                            val tint = when { diff > 0 -> c.warning; diff < 0 -> c.success; else -> c.textMuted }
+                            val change = UsagePresentation.comparisonDeltaPercent(r.total, other.total, true)
+                            HindsightBadge(change.replace("+", "↑ ").replace("-", "↓ "), tint, tint.copy(alpha = 0.12f))
+                        }
+                    }
+                    if (r.quality != null || other.quality != null) {
+                        androidx.compose.material3.TextButton(onClick = { showQuality = !showQuality },
+                            contentPadding = PaddingValues(0.dp)) {
+                            Text(if (showQuality) "收起记录状态" else "查看记录状态")
+                        }
+                        if (showQuality) {
+                            QualityStatus(r, "统计周期")
+                            QualityStatus(other, "对照周期")
+                        }
+                    }
                 }
             }
             item {
-                HindsightCard {
-                    HindsightCardTitle("周期趋势", "$unit 粒度 · 统计与对照")
-                    Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                HindsightCard(contentPadding = 14.dp) {
+                    HindsightCardTitle("周期趋势", "拖动查看两期用时") {
                         UnderlineTabs(
                             labels = listOf("柱状", "折线"),
                             selected = if (s.line) 1 else 0,
                             onSelect = { index -> model.change { it.copy(line = index == 1) } }
                         )
-                        Spacer(Modifier.weight(1f))
                     }
                     Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    val period = if (s.monthly) Period.MONTH else Period.WEEK
+                    fun chartBuckets(report: UsageReport, date: LocalDate): List<dev.usagetime.core.Bucket> {
+                        val full = if (s.monthly) Dates.fullMonth(date, model.zone) else Dates.fullWeek(date, model.zone)
+                        if (s.same || model.now !in full.start until full.end) return report.buckets
+                        return UsagePresentation.trendBuckets(report, period, model.now, model.zone)
+                    }
+                    val left = remember(r, s.compareA, period, s.same, model.now, model.zone) { chartBuckets(r, s.compareA) }
+                    val right = remember(other, s.compareB, period, s.same, model.now, model.zone) { chartBuckets(other, s.compareB) }
+                    UsageChart(left, right, s.line, now = model.now) {
                         StatusDot("统计$unit", c.accent)
                         Spacer(Modifier.width(16.dp))
-                        StatusDot("对照$unit · 虚线", c.peach)
+                        StatusDot(if (s.line) "对照$unit · 虚线" else "对照$unit", c.peach)
                     }
-                    Spacer(Modifier.height(4.dp))
-                    UsageChart(r.buckets, other.buckets, s.line)
                     if (!r.fullyCovered || !other.fullyCovered) {
                         Spacer(Modifier.height(8.dp))
                         Text(
@@ -271,10 +247,10 @@ internal fun CompareScreen(model: UsageModel) {
                     }
                 }
             }
-            if (r.buckets.any { it.available } && other.buckets.any { it.available }) {
+            if (currentUnavailable == null && otherUnavailable == null) {
                 item {
                     HindsightCard {
-                        HindsightCardTitle("哪些应用变了", "按变化幅度排序")
+                        HindsightCardTitle("哪些应用变了") { Text("按变化幅度", style = MaterialTheme.typography.labelSmall, color = c.textMuted) }
                         Spacer(Modifier.height(8.dp))
                         if (changes.isEmpty()) {
                             EmptyHint("这两个周期还没有已保存的使用记录。")
@@ -324,6 +300,16 @@ internal fun CompareScreen(model: UsageModel) {
 }
 
 @Composable
+private fun CompareTotal(label: String, value: String, tint: Color, modifier: Modifier) {
+    Column(modifier) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = tint)
+        Spacer(Modifier.height(4.dp))
+        Text(value,
+            style = MaterialTheme.typography.headlineMedium, color = hindsightColors().textStrong)
+    }
+}
+
+@Composable
 private fun CompareDateCard(
     label: String,
     date: LocalDate,
@@ -335,13 +321,13 @@ private fun CompareDateCard(
     onClick: () -> Unit
 ) {
     val c = hindsightColors()
-    val tint = if (other) c.peach else c.accent
+    val tint = if (other) c.peachDeep else c.accentDeep
     val soft = if (other) c.peachSoft else c.accentSoft
     Surface(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 76.dp),
-        shape = RoundedCornerShape(16.dp),
-        color = soft.copy(alpha = if (c.dark) 0.7f else 0.72f),
+        modifier = modifier.heightIn(min = 66.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = soft,
         border = BorderStroke(1.dp, tint.copy(alpha = 0.18f))
     ) {
         Column(Modifier.padding(12.dp)) {

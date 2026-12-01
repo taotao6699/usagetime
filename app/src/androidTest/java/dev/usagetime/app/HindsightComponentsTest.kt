@@ -72,7 +72,7 @@ class HindsightComponentsTest {
         fun center(index: Int) = tab(index).fetchSemanticsNode().boundsInRoot.center.x - bounds.left
         val row = tab(0).fetchSemanticsNode().boundsInRoot
         assertTrue(row.width >= with(compose.density) { 48.dp.toPx() } - 1f)
-        val y = (row.top - bounds.top).toInt() + with(compose.density) { 11.dp.roundToPx() }
+        val y = (row.top - bounds.top).toInt() + with(compose.density) { 9.dp.roundToPx() }
         fun indicatorSpan(): IntRange {
             val image = nav.captureToImage().toPixelMap()
             val xs = (0 until image.width).filter { x -> image[x, y] == fill }
@@ -83,7 +83,7 @@ class HindsightComponentsTest {
         fun iconHasAccent(index: Int): Boolean {
             val image = nav.captureToImage().toPixelMap()
             val radius = with(compose.density) { 11.dp.roundToPx() }
-            val iconY = (row.top - bounds.top).toInt() + with(compose.density) { 23.dp.roundToPx() }
+            val iconY = (row.top - bounds.top).toInt() + with(compose.density) { 21.dp.roundToPx() }
             val iconX = center(index).toInt()
             return (iconY - radius..iconY + radius).any { py ->
                 (iconX - radius..iconX + radius).any { px -> image[px, py] == accent }

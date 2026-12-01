@@ -424,21 +424,24 @@ class UsageStore(private val context:Context,databaseName:String="usage-history.
         }
 
         suspend fun cells(window:Window):List<MetricDayCell>{
+            return DailyMetrics.cells(lightweightSlices(window),metric,window)
+        }
+
+        suspend fun lightweightSlices(window:Window):List<UsageSlice>{
             val measures=if(useRecentIndex(window))dual.recentSliceMeasures(window.start,window.end,metric.name)
                 else dual.sliceMeasures(window.start,window.end,metric.name)
             var lastEnd=Long.MIN_VALUE
             for(row in measures){
                 // Resolve archived data and conflicting primary intervals against their original proof references.
                 if(row.algorithm!=2||metric==UsageMetric.PRIMARY&&row.start<lastEnd)
-                    return DailyMetrics.cells(read(window),metric,window)
+                    return read(window)
                 lastEnd=row.end
             }
-            val durations=measures.map{row->
+            return measures.map{row->
                 validateSources(row.sources)
                 // The report uses the evidence grade, duration and pending state. Full detail uses read().
                 UsageSlice(metric,row.app,row.start,row.end,Evidence.valueOf(row.evidence),"",emptySet(),emptySet(),row.provisional)
             }
-            return DailyMetrics.cells(durations,metric,window)
         }
     }
     private suspend fun readInsideTransaction(window:Window,metric:UsageMetric):Records{
@@ -598,6 +601,50 @@ class UsageStore(private val context:Context,databaseName:String="usage-history.
             }
         }
         return cells to days
+    }
+    internal suspend fun overviewEvidence(window:Window,zone:ZoneId,metric:UsageMetric,includeConfirmed:Boolean,hourly:Boolean):List<EvidencePoint> = withContext(Dispatchers.IO){
+        val result=ArrayList<EvidencePoint>()
+        val days=Reports.slots(window,zone,Grain.DAY)
+        for(page in days.chunked(if(hourly) 4 else 64)){
+            currentCoroutineContext().ensureActive()
+            mutex.withLock{database.withTransaction{
+                val range=Window(page.first().start,page.last().end)
+                val floor=dualHistory.state()?.floor?:0L
+                val reader=ObservationReader(metric)
+                val archives=dualHistory.sealsRange(zone.id,range.start,range.end,metric.name).associateBy{it.dayStart}
+                if(hourly && range.start>=floor && archives.values.none{it.origin=="IMPORTED"}){
+                    result+=OverviewEvidence.hours(range,zone,metric,reader.lightweightSlices(range),includeConfirmed)
+                    return@withTransaction
+                }
+                val needDaily=!hourly||range.start<floor||archives.isNotEmpty()
+                val cached=if(needDaily)dual.dayEvidence(range.start,range.end,zone.id,metric.name).associateBy{it.dayStart} else emptyMap()
+                val dayReader=DayReader(metric,zone,CacheBudget(500000),range.end,floor)
+                for(slot in page){
+                    currentCoroutineContext().ensureActive()
+                    val archived=archives[slot.start]
+                    if(hourly && slot.start>=floor && archived?.origin!="IMPORTED"){
+                        result+=OverviewEvidence.hours(slot,zone,metric,reader.lightweightSlices(slot),includeConfirmed)
+                    }else{
+                        val stored=cached[slot.start]?.takeIf{it.dayEnd==slot.end}
+                        var mask=stored?.flags?:0
+                        var upper=stored?.upperCoverage?:0L
+                        var lower=stored?.minCoverage?:0L
+                        if(stored==null && (archived?.dayEnd==slot.end || slot.start>=floor && archived?.origin!="IMPORTED")){
+                            for(cell in dayReader.read(slot)){
+                                mask=mask or OverviewEvidence.flags(cell)
+                                if(cell.app!=DailyMetrics.SUMMARY){
+                                    lower=maxOf(lower,cell.millis)
+                                    if(cell.app!=DailyMetrics.OBSERVED)upper+=cell.millis
+                                }
+                            }
+                        }
+                        result+=EvidencePoint(slot,mask,null,hourly=false,hasRecord=lower>0 || mask!=0,
+                            hasGap=maxOf(upper,lower)<slot.duration)
+                    }
+                }
+            }}
+        }
+        result
     }
     suspend fun aggregate(window:Window,zone:ZoneId,grain:Grain,metric:UsageMetric,app:String?,includeConfirmed:Boolean=true):UsageReport=cachedReport(ReportKey(window,zone.id,grain,metric,app,includeConfirmed)){database.withTransaction{
         if(grain==Grain.HOUR){

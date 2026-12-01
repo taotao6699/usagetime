@@ -70,160 +70,41 @@ internal object AppIcons {
     }
 
     val QueryStats: ImageVector by lazy {
-        outlined("AppIcons.QueryStats") {
-            vectorPath {
-                moveTo(19.88f, 18.47f)
-                curveToRelative(0.44f, -0.7f, 0.7f, -1.51f, 0.7f, -2.39f)
-                curveToRelative(0f, -2.49f, -2.01f, -4.5f, -4.5f, -4.5f)
-                reflectiveCurveToRelative(-4.5f, 2.01f, -4.5f, 4.5f)
-                reflectiveCurveToRelative(2.01f, 4.5f, 4.49f, 4.5f)
-                curveToRelative(0.88f, 0f, 1.7f, -0.26f, 2.39f, -0.7f)
-                lineTo(21.58f, 23f)
-                lineTo(23f, 21.58f)
-                lineTo(19.88f, 18.47f)
-                close()
-                moveTo(16.08f, 18.58f)
-                curveToRelative(-1.38f, 0f, -2.5f, -1.12f, -2.5f, -2.5f)
-                curveToRelative(0f, -1.38f, 1.12f, -2.5f, 2.5f, -2.5f)
-                reflectiveCurveToRelative(2.5f, 1.12f, 2.5f, 2.5f)
-                curveTo(18.58f, 17.46f, 17.46f, 18.58f, 16.08f, 18.58f)
-                close()
-                moveTo(15.72f, 10.08f)
-                curveToRelative(-0.74f, 0.02f, -1.45f, 0.18f, -2.1f, 0.45f)
-                lineToRelative(-0.55f, -0.83f)
-                lineToRelative(-3.8f, 6.18f)
-                lineToRelative(-3.01f, -3.52f)
-                lineToRelative(-3.63f, 5.81f)
-                lineTo(1f, 17f)
-                lineToRelative(5f, -8f)
-                lineToRelative(3f, 3.5f)
-                lineTo(13f, 6f)
-                curveTo(13f, 6f, 15.72f, 10.08f, 15.72f, 10.08f)
-                close()
-                moveTo(18.31f, 10.58f)
-                curveToRelative(-0.64f, -0.28f, -1.33f, -0.45f, -2.05f, -0.49f)
-                curveToRelative(0f, 0f, 5.12f, -8.09f, 5.12f, -8.09f)
-                lineTo(23f, 3.18f)
-                lineTo(18.31f, 10.58f)
-                close()
-            }
-        }
+        navStroke("QueryStats",
+            "M3 3v18h18",
+            "m7 14 4-4 4 3 5-6"
+        )
     }
 
     val Apps: ImageVector by lazy {
-        outlined("AppIcons.Apps") {
-            vectorPath {
-                moveTo(4f, 8f)
-                horizontalLineToRelative(4f)
-                lineTo(8f, 4f)
-                lineTo(4f, 4f)
-                verticalLineToRelative(4f)
-                close()
-                moveTo(10f, 20f)
-                horizontalLineToRelative(4f)
-                verticalLineToRelative(-4f)
-                horizontalLineToRelative(-4f)
-                verticalLineToRelative(4f)
-                close()
-                moveTo(4f, 20f)
-                horizontalLineToRelative(4f)
-                verticalLineToRelative(-4f)
-                lineTo(4f, 16f)
-                verticalLineToRelative(4f)
-                close()
-                moveTo(4f, 14f)
-                horizontalLineToRelative(4f)
-                verticalLineToRelative(-4f)
-                lineTo(4f, 10f)
-                verticalLineToRelative(4f)
-                close()
-                moveTo(10f, 14f)
-                horizontalLineToRelative(4f)
-                verticalLineToRelative(-4f)
-                horizontalLineToRelative(-4f)
-                verticalLineToRelative(4f)
-                close()
-                moveTo(16f, 4f)
-                verticalLineToRelative(4f)
-                horizontalLineToRelative(4f)
-                lineTo(20f, 4f)
-                horizontalLineToRelative(-4f)
-                close()
-                moveTo(10f, 8f)
-                horizontalLineToRelative(4f)
-                lineTo(14f, 4f)
-                horizontalLineToRelative(-4f)
-                verticalLineToRelative(4f)
-                close()
-                moveTo(16f, 14f)
-                horizontalLineToRelative(4f)
-                verticalLineToRelative(-4f)
-                horizontalLineToRelative(-4f)
-                verticalLineToRelative(4f)
-                close()
-                moveTo(16f, 20f)
-                horizontalLineToRelative(4f)
-                verticalLineToRelative(-4f)
-                horizontalLineToRelative(-4f)
-                verticalLineToRelative(4f)
-                close()
-            }
-        }
+        navStroke("Apps",
+            "M4.5 3h4a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-4A1.5 1.5 0 0 1 3 8.5v-4A1.5 1.5 0 0 1 4.5 3z",
+            "M15.5 3h4a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-4A1.5 1.5 0 0 1 14 8.5v-4A1.5 1.5 0 0 1 15.5 3z",
+            "M4.5 14h4a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-4A1.5 1.5 0 0 1 3 19.5v-4A1.5 1.5 0 0 1 4.5 14z",
+            "M15.5 14h4a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-4A1.5 1.5 0 0 1 14 19.5v-4A1.5 1.5 0 0 1 15.5 14z"
+        )
     }
 
     val BarChart: ImageVector by lazy {
-        outlined("AppIcons.BarChart") {
-            vectorPath {
-                moveTo(4f, 9f)
-                horizontalLineToRelative(4f)
-                verticalLineToRelative(11f)
-                horizontalLineToRelative(-4f)
-                close()
-            }
-            vectorPath {
-                moveTo(16f, 13f)
-                horizontalLineToRelative(4f)
-                verticalLineToRelative(7f)
-                horizontalLineToRelative(-4f)
-                close()
-            }
-            vectorPath {
-                moveTo(10f, 4f)
-                horizontalLineToRelative(4f)
-                verticalLineToRelative(16f)
-                horizontalLineToRelative(-4f)
-                close()
-            }
-        }
+        navStroke("BarChart",
+            "M6 20V10",
+            "M12 20V4",
+            "M18 20v-7"
+        )
     }
 
     val PieChart: ImageVector by lazy {
-        outlined("AppIcons.PieChart") {
-            vectorPath {
-                moveTo(11f, 2f)
-                curveTo(5.95f, 2.5f, 2f, 6.76f, 2f, 12f)
-                curveTo(2f, 17.52f, 6.48f, 22f, 12f, 22f)
-                curveTo(17.24f, 22f, 21.5f, 18.05f, 22f, 13f)
-                lineTo(11f, 13f)
-                close()
-                moveTo(9f, 4.62f)
-                lineTo(9f, 15f)
-                lineTo(19.38f, 15f)
-                curveTo(18.19f, 17.93f, 15.33f, 20f, 12f, 20f)
-                curveTo(7.58f, 20f, 4f, 16.42f, 4f, 12f)
-                curveTo(4f, 8.67f, 6.07f, 5.81f, 9f, 4.62f)
-                close()
-                moveTo(13f, 2f)
-                lineTo(13f, 11f)
-                lineTo(22f, 11f)
-                curveTo(21.53f, 6.25f, 17.75f, 2.47f, 13f, 2f)
-                close()
-                moveTo(15f, 4.62f)
-                curveTo(16.99f, 5.43f, 18.57f, 7.01f, 19.38f, 9f)
-                lineTo(15f, 9f)
-                close()
-            }
-        }
+        navStroke("PieChart",
+            "M21.21 15.89A10 10 0 1 1 8 2.83",
+            "M22 12A10 10 0 0 0 12 2v10z"
+        )
+    }
+
+    val Settings: ImageVector by lazy {
+        navStroke("Settings",
+            "M15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0z",
+            "M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
+        )
     }
 
     val CalendarMonth: ImageVector by lazy {
@@ -321,6 +202,18 @@ internal object AppIcons {
                 lineTo(9f, 3f)
                 close()
             }
+        }
+    }
+
+    private fun navStroke(name: String, vararg paths: String): ImageVector = outlined("Nav.$name") {
+        for (data in paths) {
+            addPath(
+                pathData = androidx.compose.ui.graphics.vector.PathParser().parsePathString(data).toNodes(),
+                stroke = FILL,
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            )
         }
     }
 

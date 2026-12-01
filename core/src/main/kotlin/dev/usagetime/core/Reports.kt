@@ -2,6 +2,7 @@ package dev.usagetime.core
 
 import java.time.*
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 
 object Reports {
     private val HOUR_FORMATTER = DateTimeFormatter.ofPattern("HH:mm")
@@ -90,17 +91,17 @@ object Reports {
     }
     fun slots(window: Window, zone: ZoneId, grain: Grain): List<Window> {
         if (window.duration == 0L) return emptyList()
-        var cursor = Instant.ofEpochMilli(window.start).atZone(zone).let {
-            when (grain) {
-                Grain.HOUR -> it.withMinute(0).withSecond(0).withNano(0)
-                Grain.DAY -> it.toLocalDate().atStartOfDay(zone)
-                Grain.WEEK -> Dates.week(it.toLocalDate()).atStartOfDay(zone)
-                Grain.MONTH -> it.toLocalDate().withDayOfMonth(1).atStartOfDay(zone)
-            }
+        val date = Dates.date(window.start, zone)
+        val (first, step) = when (grain) {
+            Grain.HOUR -> return OverviewEvidence.hourSlots(window, zone)
+            Grain.DAY -> date to ChronoUnit.DAYS
+            Grain.WEEK -> Dates.week(date) to ChronoUnit.WEEKS
+            Grain.MONTH -> date.withDayOfMonth(1) to ChronoUnit.MONTHS
         }
+        var cursor = first.atStartOfDay(zone)
         val result = mutableListOf<Window>()
         while (cursor.toInstant().toEpochMilli() < window.end) {
-            val next = when (grain) { Grain.HOUR -> cursor.plusHours(1); Grain.DAY -> cursor.plusDays(1); Grain.WEEK -> cursor.plusWeeks(1); Grain.MONTH -> cursor.plusMonths(1) }
+            val next = cursor.plus(1, step)
             result += Window(maxOf(window.start, cursor.toInstant().toEpochMilli()), minOf(window.end, next.toInstant().toEpochMilli()))
             cursor = next
         }

@@ -2,7 +2,6 @@ package dev.usagetime.app
 
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.BorderStroke
@@ -10,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,11 +21,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -33,12 +37,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,13 +70,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -76,11 +86,16 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.usagetime.core.Period
 import dev.usagetime.core.UsageReport
 import dev.usagetime.core.durationText
 import kotlin.math.abs
+
+private val quickPeriods = listOf(Period.TODAY, Period.DAYS7, Period.DAYS30)
 
 @Composable
 internal fun HindsightToolbar(
@@ -88,66 +103,116 @@ internal fun HindsightToolbar(
     showCalendar: Boolean,
     decorated: Boolean,
     onCalendar: () -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onBack: (() -> Unit)? = null
 ) {
-    val c = hindsightColors()
-    val background = if (decorated) {
-        val headerTop = c.accentSoft.copy(alpha = if (c.dark) 0.5f else 0.55f).compositeOver(c.canvas)
-        Modifier.background(Brush.verticalGradient(listOf(headerTop, c.canvas)))
-    } else Modifier.background(c.canvas)
+    val colors = hindsightColors()
+    val selection = model.selection
+    val page = selection.page
+    var expanded by remember(page, selection.detail) { mutableStateOf(false) }
+    val title = when {
+        selection.detail -> selection.app?.let(model::label) ?: "应用详情"
+        page == 1 -> "应用"
+        page == 2 -> "周期对比"
+        page == 3 -> "设置"
+        page == 4 -> "分类"
+        page == 5 -> "电脑用时"
+        else -> "用时记"
+    }
     Row(
-        Modifier
-            .fillMaxWidth()
-            .then(background)
-            .heightIn(min = 58.dp)
-            .padding(start = 18.dp, end = 14.dp, top = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+        Modifier.fillMaxWidth().background(colors.canvas).heightIn(min = 52.dp)
+            .padding(start = if (onBack != null) 4.dp else 14.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        BrandMark(34.dp, decorated = decorated)
-        Spacer(Modifier.width(10.dp))
-        Text(
-            "用时记",
-            style = MaterialTheme.typography.titleMedium,
-            color = c.textStrong,
-            fontWeight = FontWeight.SemiBold
-        )
-        if (model.demo) {
-            Spacer(Modifier.width(8.dp))
-            HindsightBadge("示例数据")
+        if (onBack != null) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, if (selection.detail) "返回应用列表" else "返回上一级",
+                    tint = colors.textRegular)
+            }
+        } else if (page == 0) {
+            BrandMark(28.dp, decorated = decorated)
         }
-        Spacer(Modifier.weight(1f))
+        Column(if (showCalendar) Modifier.widthIn(max = 84.dp) else Modifier.weight(1f)) {
+            Text(
+                title, fontSize = if (page == 0 || selection.detail) 16.sp else 18.sp,
+                color = colors.textStrong, maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontWeight = FontWeight.SemiBold
+            )
+            if (selection.detail || (model.demo && page != 5)) {
+                Text(if (selection.detail) "应用详情" else "示例数据",
+                    style = MaterialTheme.typography.labelSmall, color = colors.textFaint, maxLines = 1)
+            }
+        }
         if (showCalendar) {
-            GlassIconButton(AppIcons.CalendarMonth, "选择自定义日期", onCalendar)
-            Spacer(Modifier.width(8.dp))
-        }
-        Box(
-            Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(c.control)
-                .border(1.dp, c.border, RoundedCornerShape(12.dp))
-                .clickable(enabled = !model.busy, onClick = onRefresh),
-            contentAlignment = Alignment.Center
-        ) {
-            if (model.busy && decorated) {
-                CircularProgressIndicator(
-                    Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = c.accent
-                )
-            } else {
-                Icon(
-                    Icons.Outlined.Refresh,
-                    "补记与刷新",
-                    tint = c.textRegular,
-                    modifier = Modifier.size(20.dp)
-                )
+            val current = model.selection.period
+            Row(
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                quickPeriods.forEach { period ->
+                    val selected = current == period
+                    Box(
+                        Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp).selectable(
+                            selected = selected, role = Role.RadioButton,
+                            onClick = { model.period(period) }
+                        ).padding(horizontal = 2.dp), contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            UsagePresentation.periodShortLabel(period),
+                            Modifier.background(if (selected) colors.accentSoft else colors.control, CircleShape)
+                                .border(1.dp, if (selected) colors.accent.copy(alpha = 0.22f) else colors.border, CircleShape)
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            color = if (selected) colors.accentDeep else colors.textMuted,
+                            fontSize = 12.5.sp, lineHeight = 18.sp, maxLines = 1,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                        )
+                    }
+                }
+            }
+            Box {
+                IconButton(onClick = { expanded = true }) {
+                    Icon(Icons.Default.MoreVert, "更多周期与操作", Modifier.size(20.dp), tint = colors.textRegular)
+                }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false },
+                    modifier = Modifier.widthIn(min = 172.dp), shape = RoundedCornerShape(14.dp),
+                    containerColor = colors.cardElevated, border = BorderStroke(1.dp, colors.border)) {
+                    Period.entries.filter { it != Period.CUSTOM }.forEach { period ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(period.label, color = if (current == period) colors.accentDeep else colors.textStrong)
+                            },
+                            trailingIcon = if (current == period) {
+                                { Icon(Icons.Outlined.Check, "当前周期", Modifier.size(16.dp), tint = colors.accentDeep) }
+                            } else null,
+                            onClick = { expanded = false; model.period(period) }
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("选择自定义日期") },
+                        leadingIcon = { Icon(AppIcons.CalendarMonth, null) },
+                        onClick = { expanded = false; onCalendar() }
+                    )
+                    HorizontalDivider(color = colors.borderSubtle)
+                    DropdownMenuItem(
+                        text = { Text("补记与刷新") }, enabled = !model.busy,
+                        leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
+                        onClick = { expanded = false; onRefresh() }
+                    )
+                }
+            }
+        } else {
+            IconButton(onClick = onRefresh, enabled = !model.busy) {
+                if (model.busy && decorated) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.accent)
+                else Icon(Icons.Outlined.Refresh, "补记与刷新", tint = colors.textRegular)
             }
         }
     }
 }
 
-private val bottomIconTop = 8.dp
+private val bottomIconTop = 6.dp
 private val bottomIconHeight = 30.dp
 private val bottomPillWidth = 54.dp
 private val bottomSlotMargin = 3.dp
@@ -158,53 +223,64 @@ internal fun HindsightBottomNavigation(
     icons: List<ImageVector>,
     selected: Int,
     decorated: Boolean,
+    backdrop: DockBackdrop? = null,
     onNavigate: (Int) -> Unit
 ) {
     val c = hindsightColors()
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(26.dp),
-        color = c.nav,
-        border = BorderStroke(1.dp, c.border),
-        shadowElevation = if (decorated) 18.dp else 0.dp
-    ) {
-        val animate = ValueAnimator.areAnimatorsEnabled()
-        val motion = if (animate && selected in labels.indices) key(labels) {
-            updateTransition(selected, label = "Bottom navigation")
-        } else null
-        val head = motion?.animateFloat(
-            transitionSpec = { spring(stiffness = 1450f, visibilityThreshold = 0.003f) },
-            label = "Leading edge"
-        ) { it.toFloat() }
-        val tail = motion?.animateFloat(
-            transitionSpec = { spring(stiffness = 820f, visibilityThreshold = 0.003f) },
-            label = "Trailing edge"
-        ) { it.toFloat() }
-        Row(
-            Modifier.fillMaxWidth().selectableGroup().drawBehind {
-                if (selected !in labels.indices) return@drawBehind
-                val slot = size.width / labels.size
-                val position = head?.value ?: selected.toFloat()
-                val maxStretch = 10.dp.toPx()
-                val stretch = ((position - (tail?.value ?: position)) * slot).coerceIn(-maxStretch, maxStretch)
-                val center = (position + 0.5f) * slot - stretch / 2
-                val x = if (layoutDirection == LayoutDirection.Rtl) size.width - center else center
-                val width = minOf(bottomPillWidth.toPx(), (slot - 2 * bottomSlotMargin.toPx()).coerceAtLeast(0f))
-                val height = bottomIconHeight.toPx()
-                drawRoundRect(
-                    color = c.accentSoft,
-                    topLeft = Offset(x - (width + abs(stretch)) / 2, bottomIconTop.toPx()),
-                    size = Size(width + abs(stretch), height),
-                    cornerRadius = CornerRadius(height / 2)
-                )
-            }
+    Box(Modifier.fillMaxWidth().drawWithCache {
+        val fade = Brush.verticalGradient(0f to c.canvas.copy(alpha = 0f), 0.65f to c.canvas.copy(alpha = 0.96f),
+            1f to c.canvas)
+        onDrawBehind { drawRect(fade) }
+    }.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+        .padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(26.dp),
+            color = Color.Transparent,
+            shadowElevation = if (decorated) 7.dp else 0.dp,
+            border = BorderStroke(1.dp, c.border)
         ) {
-            labels.forEachIndexed { index, label ->
-                BottomNavigationTab(label, icons[index], index, selected == index, head,
-                    modifier = Modifier.weight(1f), onClick = { onNavigate(index) })
+            Box {
+                DockGlass(Modifier.matchParentSize(), backdrop,
+                    if (decorated) c.nav.copy(alpha = if (c.dark) 0.90f else 0.92f) else c.card)
+                val animate = ValueAnimator.areAnimatorsEnabled()
+                val motion = if (animate && selected in labels.indices) key(labels) {
+                    updateTransition(selected, label = "Bottom navigation")
+                } else null
+                val head = motion?.animateFloat(
+                    transitionSpec = { spring(stiffness = 1450f, visibilityThreshold = 0.003f) },
+                    label = "Leading edge"
+                ) { it.toFloat() }
+                val tail = motion?.animateFloat(
+                    transitionSpec = { spring(stiffness = 820f, visibilityThreshold = 0.003f) },
+                    label = "Trailing edge"
+                ) { it.toFloat() }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = if (labels.size <= 5) 4.dp else 0.dp)
+                        .selectableGroup().drawBehind {
+                        if (selected !in labels.indices) return@drawBehind
+                        val slot = size.width / labels.size
+                        val position = head?.value ?: selected.toFloat()
+                        val maxStretch = 10.dp.toPx()
+                        val stretch = ((position - (tail?.value ?: position)) * slot).coerceIn(-maxStretch, maxStretch)
+                        val center = (position + 0.5f) * slot - stretch / 2
+                        val x = if (layoutDirection == LayoutDirection.Rtl) size.width - center else center
+                        val width = minOf(bottomPillWidth.toPx(), (slot - 2 * bottomSlotMargin.toPx()).coerceAtLeast(0f))
+                        val height = bottomIconHeight.toPx()
+                        drawRoundRect(
+                            color = c.accentSoft,
+                            topLeft = Offset(x - (width + abs(stretch)) / 2, bottomIconTop.toPx()),
+                            size = Size(width + abs(stretch), height),
+                            cornerRadius = CornerRadius(height / 2)
+                        )
+                    }
+                ) {
+                    labels.forEachIndexed { index, label ->
+                        val followsIndicator = index == selected || index == motion?.currentState
+                        BottomNavigationTab(label, icons[index], index, selected == index, if (followsIndicator) head else null,
+                            modifier = Modifier.weight(1f), onClick = { onNavigate(index) })
+                    }
+                }
             }
         }
     }
@@ -218,21 +294,15 @@ private fun BottomNavigationTab(
     val c = hindsightColors()
     val interactions = remember { MutableInteractionSource() }
     val target = if (active) 1f else 0f
-    val selection = if (position != null) animateFloatAsState(
-        target, spring(stiffness = 1200f), label = "Tab emphasis"
-    ) else null
     fun emphasis(): Float {
         if (position == null) return target
-        val amount = selection?.value ?: target
-        if (amount <= 0f) return 0f
-        val proximity = 1f - abs(position.value - index)
-        return minOf(amount, proximity.coerceIn(0f, 1f))
+        return (1f - abs(position.value - index)).coerceIn(0f, 1f)
     }
     Column(
         modifier.selectable(
             selected = active, role = Role.Tab, interactionSource = interactions,
             indication = null, onClick = onClick
-        ).heightIn(min = 68.dp).padding(top = bottomIconTop, bottom = 8.dp),
+        ).heightIn(min = 58.dp).padding(top = bottomIconTop, bottom = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
@@ -269,17 +339,17 @@ internal fun HindsightNavigationRail(
     val c = hindsightColors()
     Surface(
         modifier = Modifier
-            .statusBarsPadding()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
             .padding(14.dp)
             .width(92.dp)
             .fillMaxHeight(),
         shape = RoundedCornerShape(26.dp),
         color = c.nav,
-        border = BorderStroke(1.dp, c.border),
-        shadowElevation = if (decorated) 16.dp else 0.dp
+        border = BorderStroke(1.dp, c.border)
     ) {
         NavigationRail(
             modifier = Modifier.verticalScroll(rememberScrollState()),
+            windowInsets = WindowInsets(0, 0, 0, 0),
             containerColor = Color.Transparent,
             header = {
                 Box(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp), contentAlignment = Alignment.Center) {
@@ -342,7 +412,7 @@ internal fun PermissionScreen(model: UsageModel, onGrant: () -> Unit) {
         Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 8.dp),
+            .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = LocalPageBottomPadding.current),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         HindsightCard(

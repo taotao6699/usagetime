@@ -4,10 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -32,20 +31,14 @@ import androidx.compose.ui.unit.dp
 import dev.usagetime.core.AppCategory
 import dev.usagetime.core.AppTotal
 import dev.usagetime.core.CategoryTotal
-import dev.usagetime.core.Period
 import dev.usagetime.core.UsageInsights
 import dev.usagetime.core.UsageMetric
 import dev.usagetime.core.UsageReport
 import dev.usagetime.core.durationText
 import kotlin.math.asin
 
-private val categoryPeriods = listOf(
-    Period.TODAY, Period.WEEK, Period.DAYS7, Period.MONTH, Period.DAYS30, Period.ALL
-)
-
 @Composable
 internal fun CategoriesScreen(model: UsageModel, onPickPeriod: () -> Unit) {
-    val selection = model.selection
     val report = model.display.report
     val assignments = model.categoryAssignments
     val colors = hindsightColors()
@@ -70,49 +63,16 @@ internal fun CategoriesScreen(model: UsageModel, onPickPeriod: () -> Unit) {
     key(managing) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 26.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = LocalPageBottomPadding.current),
+            verticalArrangement = Arrangement.spacedBy(if (managing) 0.dp else 12.dp)
         ) {
-            item { HindsightPageTitle("分类") }
+            item { DateNavigator(model, modifier = Modifier.padding(bottom = if (managing) 12.dp else 0.dp), onPick = onPickPeriod) }
             item {
-                val custom = selection.period == Period.CUSTOM
-                val periodScroll = key(custom) { rememberScrollState() }
-                val periods = if (custom) listOf(Period.CUSTOM) + categoryPeriods else categoryPeriods
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(periodScroll),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    periods.forEach { period ->
-                        HindsightChip(
-                            label = UsagePresentation.periodShortLabel(period),
-                            selected = selection.period == period,
-                            onClick = {
-                                if (period == Period.CUSTOM) onPickPeriod()
-                                else model.period(period)
-                            }
-                        )
-                    }
-                }
-            }
-            item { DateNavigator(model, onPick = onPickPeriod) }
-            item {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = !managing, onClick = { managing = false },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                        icon = {}
-                    ) { Text("用时分布") }
-                    SegmentedButton(
-                        selected = managing,
-                        onClick = {
-                            managing = true
-                            filter = null
-                            query = ""
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                        icon = {}
-                    ) { Text("应用归类") }
-                }
+                UnderlineTabs(listOf("用时分布", "应用归类"), if (managing) 1 else 0, { index ->
+                    managing = index == 1
+                    filter = null
+                    query = ""
+                }, Modifier.fillMaxWidth())
             }
             if (report == null) {
                 if (model.loadError == null) item { EmptyHint("正在读取分类用时") }
@@ -133,7 +93,7 @@ internal fun CategoriesScreen(model: UsageModel, onPickPeriod: () -> Unit) {
                     }
                 } else {
                     item {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (activeFilter != null) {
                                 Row(
                                     Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -146,16 +106,10 @@ internal fun CategoriesScreen(model: UsageModel, onPickPeriod: () -> Unit) {
                                     TextButton(onClick = { filter = null }) { Text("显示全部分类") }
                                 }
                             }
-                            OutlinedTextField(
+                            HindsightSearchField(
                                 value = query,
                                 onValueChange = { query = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                label = { Text("搜索应用") }
-                            )
-                            Text(
-                                "显示所选日期内有用时的应用。点击应用可修改分类。",
-                                style = MaterialTheme.typography.bodySmall, color = colors.textMuted
+                                placeholder = "搜索要归类的应用…"
                             )
                         }
                     }
@@ -166,8 +120,10 @@ internal fun CategoriesScreen(model: UsageModel, onPickPeriod: () -> Unit) {
                             else "此范围内暂无应用用时"
                         )
                     }
-                    items(apps, key = { it.app }) { app ->
-                        CategoryAppRow(model, app, assignments, onEdit = { editingApp = app.app })
+                    itemsIndexed(apps, key = { _, app -> app.app }, contentType = { _, _ -> "category-app" }) { index, app ->
+                        CategoryAppRow(model, app, assignments, first = index == 0, last = index == apps.lastIndex) {
+                            editingApp = app.app
+                        }
                     }
                 }
             }
@@ -183,31 +139,40 @@ private fun CategoryDistribution(
     onCategory: (AppCategory) -> Unit
 ) {
     val colors = hindsightColors()
-    val available = report.buckets.any { it.available } || report.total > 0
-    val totals = remember(report.apps, assignments) {
-        val recorded = UsageInsights.categories(report.apps, assignments)
-        recorded + AppCategory.entries.filter { category -> recorded.none { it.category == category } }
-            .map { CategoryTotal(it, 0, 0) }
+    val unknownLabel = remember(report) { report.unavailableTotalLabel() }
+    val available = unknownLabel == null
+    val totals = remember(report.apps, assignments) { UsageInsights.categories(report.apps, assignments) }
+    val missing = remember(totals) {
+        AppCategory.entries.filter { category -> totals.none { it.category == category } }
     }
+    var showMissing by rememberSaveable(report.window.start, report.window.end) { mutableStateOf(false) }
     val metric = if (model.selection.legacy) "旧版历史" else model.selection.metric.label
     HindsightCard(contentPadding = 16.dp) {
-        HindsightCardTitle("应用累计用时", metric)
-        Spacer(Modifier.height(14.dp))
+        HindsightCardTitle("应用累计用时", "$metric · 点击分类查看明细")
+        Spacer(Modifier.height(10.dp))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             if (maxWidth >= 560.dp) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
-                    CategoryDonut(totals, report.total, available, Modifier.width(200.dp))
+                    CategoryDonut(totals, report.total, available, Modifier.width(200.dp), centerLabel = unknownLabel)
                     CategoryLegend(totals, report.total, available, onCategory, Modifier.weight(1f))
                 }
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CategoryDonut(totals, report.total, available, Modifier.widthIn(max = 184.dp).fillMaxWidth())
+                    CategoryDonut(totals, report.total, available, Modifier.widthIn(max = 168.dp).fillMaxWidth(), centerLabel = unknownLabel)
                     Spacer(Modifier.height(12.dp))
                     CategoryLegend(totals, report.total, available, onCategory)
                 }
+            }
+        }
+        if (missing.isNotEmpty()) {
+            TextButton(onClick = { showMissing = !showMissing }, contentPadding = PaddingValues(0.dp)) {
+                Text(if (showMissing) "收起无记录分类" else "另有 ${missing.size} 个分类暂无记录")
+            }
+            if (showMissing) {
+                Text(missing.joinToString("、") { it.label }, style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -221,7 +186,13 @@ private fun CategoryDistribution(
 }
 
 @Composable
-private fun CategoryDonut(totals: List<CategoryTotal>, totalMillis: Long, available: Boolean, modifier: Modifier) {
+internal fun CategoryDonut(
+    totals: List<CategoryTotal>,
+    totalMillis: Long,
+    available: Boolean,
+    modifier: Modifier,
+    centerLabel: String? = null
+) {
     val colors = hindsightColors()
     val segments = remember(totals) { totals.filter { it.millis > 0 } }
     Box(modifier.aspectRatio(1f), contentAlignment = Alignment.Center) {
@@ -257,10 +228,10 @@ private fun CategoryDonut(totals: List<CategoryTotal>, totalMillis: Long, availa
             }
         }
         Text(
-            if (available) durationText(totalMillis) else "未记录",
+            centerLabel ?: if (available) durationText(totalMillis) else "未记录",
             modifier = Modifier.fillMaxWidth(0.69f),
             textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.headlineSmall,
+            style = if (centerLabel == null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelLarge,
             color = if (available) colors.textStrong else colors.textMuted,
             fontWeight = FontWeight.Bold
         )
@@ -303,12 +274,10 @@ private fun CategoryLegend(
                         )
                     }
                     if (available) {
-                        Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(colors.fillStrong)) {
-                            Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(color, CircleShape))
-                        }
+                        RatioBar(fraction, color)
                     }
                 }
-                Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(104.dp)) {
+                Column(horizontalAlignment = Alignment.End, modifier = Modifier.widthIn(min = 74.dp, max = 104.dp)) {
                     Text(
                         if (available) durationText(total.millis) else "—",
                         textAlign = TextAlign.End,
@@ -324,7 +293,7 @@ private fun CategoryLegend(
     }
 }
 
-private fun HindsightColors.categoryColor(category: AppCategory): Color = when (category) {
+internal fun HindsightColors.categoryColor(category: AppCategory): Color = when (category) {
     AppCategory.STUDY -> mint
     AppCategory.WORK -> sky
     AppCategory.SOCIAL -> accent
@@ -341,12 +310,24 @@ private fun CategoryAppRow(
     model: UsageModel,
     app: AppTotal,
     assignments: Map<String, AppCategory>,
+    first: Boolean,
+    last: Boolean,
     onEdit: () -> Unit
 ) {
     val colors = hindsightColors()
     val category = UsageInsights.categoryFor(app.app, assignments)
     val source = if (app.app in assignments) "手动" else "默认"
-    HindsightCard(contentPadding = 0.dp) {
+    val top = if (first) 16.dp else 0.dp
+    val bottom = if (last) 16.dp else 0.dp
+    val outer = androidx.compose.foundation.shape.RoundedCornerShape(top, top, bottom, bottom)
+    val inner = androidx.compose.foundation.shape.RoundedCornerShape(
+        (top - 1.dp).coerceAtLeast(0.dp), (top - 1.dp).coerceAtLeast(0.dp),
+        (bottom - 1.dp).coerceAtLeast(0.dp), (bottom - 1.dp).coerceAtLeast(0.dp)
+    )
+    Column(Modifier.fillMaxWidth().background(colors.border, outer)
+        .padding(start = 1.dp, end = 1.dp, top = if (first) 1.dp else 0.dp, bottom = if (last) 1.dp else 0.dp)
+        .clip(inner).background(colors.card)) {
+        if (!first) HindsightDivider()
         Row(
             Modifier.fillMaxWidth().heightIn(min = 64.dp)
                 .clickable(onClickLabel = "修改分类", role = Role.Button, onClick = onEdit)
@@ -360,10 +341,7 @@ private fun CategoryAppRow(
                     model.label(app.app), style = MaterialTheme.typography.titleSmall, color = colors.textStrong,
                     maxLines = 2, overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    "${category.label} · $source",
-                    style = MaterialTheme.typography.bodySmall, color = colors.textMuted
-                )
+                StatusDot("${category.label} · $source", colors.categoryColor(category))
             }
             Text(
                 durationText(app.millis), Modifier.widthIn(max = 110.dp),
@@ -383,31 +361,29 @@ internal fun CategoryPicker(model: UsageModel, pkg: String) {
     if (editing) CategoryDialog(model, pkg, onDismiss = { editing = false })
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CategoryDialog(model: UsageModel, pkg: String, onDismiss: () -> Unit) {
     val colors = hindsightColors()
     val manual = model.categoryAssignments[pkg]
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("为${model.label(pkg)}选择分类", maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
-                CategoryOption("默认 · ${AppCategory.defaultFor(pkg).label}", manual == null) {
-                    model.assignCategory(pkg, null)
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.card) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(start = 20.dp, end = 20.dp, bottom = 16.dp).selectableGroup()) {
+            Text("为${model.label(pkg)}选择分类", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(8.dp))
+            CategoryOption("默认 · ${AppCategory.defaultFor(pkg).label}", manual == null) {
+                model.assignCategory(pkg, null)
+                onDismiss()
+            }
+            HindsightDivider()
+            AppCategory.entries.forEach { category ->
+                CategoryOption(category.label, selected = manual == category) {
+                    model.assignCategory(pkg, category)
                     onDismiss()
                 }
-                HindsightDivider()
-                AppCategory.entries.forEach { category ->
-                    CategoryOption(category.label, selected = manual == category) {
-                        model.assignCategory(pkg, category)
-                        onDismiss()
-                    }
-                }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
-        containerColor = colors.cardElevated
-    )
+        }
+    }
 }
 
 @Composable

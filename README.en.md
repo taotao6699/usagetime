@@ -11,7 +11,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin%20%7C%20Compose%20%7C%20Room-7F52FF?style=flat-square)](#tech-stack--building-from-source)
 [![License](https://img.shields.io/badge/License-GPL--3.0--only-blue?style=flat-square)](LICENSE)
 
-[Latest Release](https://github.com/vanvan-program/usagetime/releases/latest) · [0.4.24 Release Notes (Chinese)](docs/RELEASE-0.4.24.md) · [Changelog](CHANGELOG.md) · [Desktop Sync](docs/SYNC.md) · [Metrics Spec](docs/STATISTICS-0.3.11.md) · [Database Notes](docs/DATABASE-0.3.12.md) · [Issues](https://github.com/vanvan-program/usagetime/issues)
+[Latest Release](https://github.com/vanvan-program/usagetime/releases/latest) · [0.4.26 Release Notes (Chinese)](docs/RELEASE-0.4.26.md) · [Changelog](CHANGELOG.md) · [Desktop Sync](docs/SYNC.md) · [Metrics Spec](docs/STATISTICS-0.3.11.md) · [Database Notes](docs/DATABASE-0.3.12.md) · [Issues](https://github.com/vanvan-program/usagetime/issues)
 
 </div>
 
@@ -37,7 +37,7 @@
   - Retains at least 90 full calendar days + today of granular local events while preserving long-term daily dual-metric summaries with safe compaction and incremental backfill.
   - Full local JSON / gzip backup v3 (backward-compatible with v1/v2), CSV export, restore protection, and an isolated demo mode.
 - **In-App Update Checker**: Manual GitHub Releases check under *Settings → About* with in-app APK download and configurable mirror fallback.
-- **Adaptive UI**: Low-saturation lavender theme with outlined cards and floating bottom bar on phones, switching to a navigation rail on wide screens.
+- **Adaptive UI.** On phones, the lavender layout pairs rounded, outlined cards with a fixed period selector and a floating five-tab bar. Wide screens use a navigation rail.
 
 ## Statistical Definitions
 

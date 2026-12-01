@@ -10,11 +10,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -26,7 +26,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -42,24 +46,32 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.usagetime.core.durationText
@@ -109,16 +121,16 @@ private val LightHindsight = HindsightColors(
     gold = Color(0xFFF0AC43),
     textStrong = Color(0xFF1D1C25),
     textRegular = Color(0xFF2E2C3A),
-    textMuted = Color(0xFF6B6680),
-    textFaint = Color(0xFF9A96AA),
-    border = Color(0x14000000),
-    borderSubtle = Color(0x0B000000),
-    fill = Color(0x0B000000),
-    fillStrong = Color(0x14000000),
-    control = Color(0xEDFFFFFF),
-    nav = Color(0xF7FFFFFF),
-    success = Color(0xFF22A06B),
-    warning = Color(0xFFE28B19),
+    textMuted = Color(0xFF5F5A73),
+    textFaint = Color(0xFF7A758E),
+    border = Color(0x141D1C25),
+    borderSubtle = Color(0x0E1D1C25),
+    fill = Color(0x0B1D1C25),
+    fillStrong = Color(0x141D1C25),
+    control = Color(0xF0FFFFFF),
+    nav = Color(0xEBFFFFFF),
+    success = Color(0xFF1E8E5E),
+    warning = Color(0xFFC97610),
     danger = Color(0xFFD84B5F)
 )
 
@@ -129,7 +141,7 @@ private val DarkHindsight = HindsightColors(
     cardElevated = Color(0xFF1D1D23),
     accent = Color(0xFF9B8DF8),
     accentSoft = Color(0xFF292442),
-    accentDeep = Color(0xFFB4A8FF),
+    accentDeep = Color(0xFFBDB2FF),
     peach = Color(0xFFF0A27E),
     peachSoft = Color(0xFF2A201B),
     mint = Color(0xFF62DCC6),
@@ -139,13 +151,13 @@ private val DarkHindsight = HindsightColors(
     textStrong = Color(0xFFF0EEF5),
     textRegular = Color(0xFFD9D6E4),
     textMuted = Color(0xFFA7A2B8),
-    textFaint = Color(0xFF777285),
+    textFaint = Color(0xFF8C869E),
     border = Color(0x1AFFFFFF),
     borderSubtle = Color(0x0FFFFFFF),
     fill = Color(0x0FFFFFFF),
-    fillStrong = Color(0x17FFFFFF),
+    fillStrong = Color(0x1AFFFFFF),
     control = Color(0xFF1D1D23),
-    nav = Color(0xF51D1D23),
+    nav = Color(0xE61D1D23),
     success = Color(0xFF64D69F),
     warning = Color(0xFFF2B34B),
     danger = Color(0xFFFF8A9D)
@@ -153,21 +165,24 @@ private val DarkHindsight = HindsightColors(
 
 val LocalHindsightColors = staticCompositionLocalOf { LightHindsight }
 
+internal val HindsightColors.peachDeep: Color
+    get() = if (dark) Color(0xFFF5B496) else Color(0xFFA6522C)
+
 private val HindsightTypography = Typography(
-    displayLarge = TextStyle(fontSize = 52.sp, lineHeight = 54.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1.7).sp),
-    displayMedium = TextStyle(fontSize = 42.sp, lineHeight = 45.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1.2).sp),
-    headlineLarge = TextStyle(fontSize = 31.sp, lineHeight = 36.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.7).sp),
-    headlineMedium = TextStyle(fontSize = 25.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.35).sp),
-    headlineSmall = TextStyle(fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
-    titleLarge = TextStyle(fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold),
-    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
-    titleSmall = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
-    bodyLarge = TextStyle(fontSize = 15.sp, lineHeight = 23.sp, fontWeight = FontWeight.Normal),
-    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 21.sp, fontWeight = FontWeight.Normal),
-    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal),
-    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium),
-    labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium),
-    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium)
+    displayLarge = TextStyle(fontFeatureSettings = "tnum", fontSize = 52.sp, lineHeight = 54.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1.7).sp),
+    displayMedium = TextStyle(fontFeatureSettings = "tnum", fontSize = 42.sp, lineHeight = 45.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-1.2).sp),
+    headlineLarge = TextStyle(fontFeatureSettings = "tnum", fontSize = 31.sp, lineHeight = 36.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.7).sp),
+    headlineMedium = TextStyle(fontFeatureSettings = "tnum", fontSize = 25.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.35).sp),
+    headlineSmall = TextStyle(fontFeatureSettings = "tnum", fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
+    titleLarge = TextStyle(fontFeatureSettings = "tnum", fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold),
+    titleMedium = TextStyle(fontFeatureSettings = "tnum", fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
+    titleSmall = TextStyle(fontFeatureSettings = "tnum", fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
+    bodyLarge = TextStyle(fontFeatureSettings = "tnum", fontSize = 15.sp, lineHeight = 23.sp, fontWeight = FontWeight.Normal),
+    bodyMedium = TextStyle(fontFeatureSettings = "tnum", fontSize = 14.sp, lineHeight = 21.sp, fontWeight = FontWeight.Normal),
+    bodySmall = TextStyle(fontFeatureSettings = "tnum", fontSize = 12.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal),
+    labelLarge = TextStyle(fontFeatureSettings = "tnum", fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium),
+    labelMedium = TextStyle(fontFeatureSettings = "tnum", fontSize = 12.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium),
+    labelSmall = TextStyle(fontFeatureSettings = "tnum", fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium)
 )
 
 @Composable
@@ -221,7 +236,7 @@ fun HindsightTheme(dark: Boolean, content: @Composable () -> Unit) {
             shapes = androidx.compose.material3.Shapes(
                 extraSmall = RoundedCornerShape(8.dp),
                 small = RoundedCornerShape(12.dp),
-                medium = RoundedCornerShape(18.dp),
+                medium = RoundedCornerShape(16.dp),
                 large = RoundedCornerShape(22.dp),
                 extraLarge = RoundedCornerShape(28.dp)
             ),
@@ -235,8 +250,7 @@ private fun HindsightColors.borderStrong() = if (dark) Color(0xFF403B4F) else Co
 @Composable
 fun hindsightColors() = LocalHindsightColors.current
 
-fun appAccent(index: Int): Color {
-    val colors = listOf(
+private val rankingColors = listOf(
         Color(0xFF8B7CF6),
         Color(0xFF55A6F2),
         Color(0xFF2FC7AC),
@@ -244,29 +258,19 @@ fun appAccent(index: Int): Color {
         Color(0xFFF0AC43),
         Color(0xFFA8A2B8)
     )
-    return colors[index.coerceIn(0, colors.lastIndex)]
-}
+
+fun appAccent(index: Int): Color = rankingColors[index.coerceIn(0, rankingColors.lastIndex)]
 
 @Composable
-fun HindsightBackdrop(decorated: Boolean = true, content: @Composable () -> Unit) {
-    val c = hindsightColors()
-    val background = if (decorated) {
-        Modifier.background(
-            Brush.verticalGradient(
-                0f to c.accentSoft.copy(alpha = if (c.dark) 0.45f else 0.62f),
-                0.25f to c.canvas,
-                1f to c.canvas
-            )
-        )
-    } else Modifier
-    Box(Modifier.fillMaxSize().background(c.canvas).then(background)) { content() }
+fun HindsightBackdrop(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().background(hindsightColors().canvas)) { content() }
 }
 
 @Composable
 fun BrandMark(size: Dp = 36.dp, decorated: Boolean = true) {
     val shape = RoundedCornerShape(size * 0.3f)
     val background = if (decorated) {
-        Modifier.shadow(8.dp, shape, clip = false).clip(shape).background(
+        Modifier.clip(shape).background(
             Brush.linearGradient(listOf(Color(0xFF9B8DF8), Color(0xFFF07FA5), Color(0xFFFFB17E)))
         )
     } else Modifier.background(Color(0xFF9B8DF8), shape)
@@ -325,26 +329,23 @@ fun HindsightPageTitle(
 fun HindsightCard(
     modifier: Modifier = Modifier,
     background: Brush? = null,
-    contentPadding: Dp = 18.dp,
+    contentPadding: Dp = 16.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val c = hindsightColors()
-    val shape = RoundedCornerShape(20.dp)
-    Box(
-        modifier
-            .fillMaxWidth()
-            .shadow(10.dp, shape, clip = false)
-            .clip(shape)
-            .then(
-                if (background == null) Modifier.background(c.card)
-                else Modifier.background(background)
-            )
-            .border(1.dp, c.border, shape)
-            .padding(contentPadding)
-    ) {
-        CompositionLocalProvider(LocalContentColor provides c.textStrong) {
-            Column(content = content)
-        }
+    val shape = RoundedCornerShape(16.dp)
+    CompositionLocalProvider(LocalContentColor provides c.textStrong) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .then(
+                    if (background == null) Modifier.background(c.card, shape)
+                    else Modifier.background(background, shape)
+                )
+                .border(1.dp, c.border, shape)
+                .padding(contentPadding),
+            content = content
+        )
     }
 }
 
@@ -485,41 +486,80 @@ fun UnderlineTabs(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    if (labels.isEmpty()) return
     val c = hindsightColors()
-    Row(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    val slot = animateFloatAsState(selected.toFloat(), tween(160), label = "segmentedSelection")
+    val track = RoundedCornerShape(11.dp)
+    Row(
+        modifier.width(IntrinsicSize.Max).clip(track).background(c.fill)
+            .border(1.dp, c.borderSubtle, track).selectableGroup().padding(3.dp)
+            .drawBehind {
+                val cellWidth = size.width / labels.size
+                val left = if (layoutDirection == LayoutDirection.Ltr) slot.value
+                    else labels.lastIndex - slot.value
+                drawRoundRect(c.card, Offset(left * cellWidth, 0f),
+                    Size(cellWidth, size.height), CornerRadius(8.dp.toPx()))
+            },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         labels.forEachIndexed { index, label ->
             val active = selected == index
-            val underline = animateFloatAsState(
-                if (active) 1f else 0f, tween(150), label = "chartStyleIndicator"
-            )
-            Column(
-                Modifier
-                    .widthIn(min = 48.dp)
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(10.dp))
+            Box(
+                Modifier.weight(1f).widthIn(min = 44.dp).heightIn(min = 38.dp)
+                    .clip(RoundedCornerShape(8.dp))
                     .selectable(selected = active, role = Role.Tab) { onSelect(index) }
-                    .padding(vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+                    .padding(horizontal = 7.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
             ) {
                 Text(
-                    label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (active) c.accent else c.textMuted
-                )
-                Spacer(Modifier.height(6.dp))
-                Box(
-                    Modifier
-                        .width(34.dp)
-                        .height(2.dp)
-                        .graphicsLayer { scaleX = underline.value }
-                        .clip(CircleShape)
-                        .background(c.accent)
+                    label, style = MaterialTheme.typography.labelMedium, fontSize = 12.5.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (active) c.textStrong else c.textMuted,
+                    textAlign = TextAlign.Center
                 )
             }
         }
     }
+}
+
+@Composable
+internal fun HindsightSearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier
+) {
+    val c = hindsightColors()
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(14.dp)
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = true,
+        modifier = modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
+            .clip(shape).background(c.card).border(1.dp, if (focused) c.accent else c.border, shape),
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = c.textStrong),
+        cursorBrush = SolidColor(c.accent),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        decorationBox = { input ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Search, null, Modifier.size(18.dp), tint = c.textFaint)
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.weight(1f)) {
+                    if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = c.textFaint)
+                    input()
+                }
+                if (value.isNotEmpty()) {
+                    androidx.compose.material3.IconButton(onClick = { onValueChange("") }) {
+                        Box(Modifier.size(24.dp).background(c.fillStrong, CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Close, "清除搜索", Modifier.size(14.dp), tint = c.textMuted)
+                        }
+                    }
+                }
+            }
+        }
+    )
 }
 
 @Composable
@@ -553,7 +593,7 @@ fun BigTimeValue(
         if (hours > 0) {
             Text(
                 "$hours",
-                style = if (large) MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineLarge,
+                style = if (large) MaterialTheme.typography.displayMedium else MaterialTheme.typography.headlineLarge,
                 color = if (muted) c.textMuted else c.textStrong
             )
             Text(
@@ -566,7 +606,7 @@ fun BigTimeValue(
         if (minutes > 0 || hours == 0L) {
             Text(
                 "$minutes",
-                style = if (large) MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineLarge,
+                style = if (large) MaterialTheme.typography.displayMedium else MaterialTheme.typography.headlineLarge,
                 color = if (muted) c.textMuted else c.textStrong
             )
             Text(
@@ -638,6 +678,7 @@ fun SettingRow(
     subtitle: String,
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
+    subtitleColor: Color? = null,
     trailing: @Composable (() -> Unit)? = null
 ) {
     val c = hindsightColors()
@@ -645,21 +686,22 @@ fun SettingRow(
         Modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
-            .heightIn(min = 62.dp)
-            .padding(vertical = 10.dp),
+            .heightIn(min = 54.dp)
+            .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
             Text(
                 title,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
                 color = if (enabled) c.textStrong else c.textFaint
             )
             Spacer(Modifier.height(2.dp))
             Text(
                 subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = c.textMuted
+                color = subtitleColor ?: c.textMuted
             )
         }
         if (trailing != null) trailing()
@@ -682,20 +724,16 @@ fun RatioBar(
     height: Dp = 5.dp
 ) {
     val c = hindsightColors()
-    Box(
-        modifier
-            .height(height)
-            .clip(CircleShape)
-            .background(c.fill)
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth(progress.coerceIn(0f, 1f))
-                .fillMaxHeight()
-                .clip(CircleShape)
-                .background(color)
-        )
-    }
+    Spacer(modifier.fillMaxWidth().height(height).drawBehind {
+        val radius = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
+        drawRoundRect(c.fillStrong, cornerRadius = radius)
+        val filled = size.width * progress.coerceIn(0f, 1f)
+        if (filled > 0f) {
+            val start = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) size.width - filled else 0f
+            drawRoundRect(color, androidx.compose.ui.geometry.Offset(start, 0f),
+                androidx.compose.ui.geometry.Size(filled, size.height), radius)
+        }
+    })
 }
 
 fun RankingMeta(
@@ -710,11 +748,19 @@ fun RankingMeta(
     } else share
 }
 
+// Stable initials distinguish archived or uninstalled apps whose system icon is unavailable.
+private val initialTileColors = listOf(
+    Color(0xFF167853), Color(0xFFB53E62), Color(0xFF6251CC), Color(0xFF2869B8),
+    Color(0xFF13748A), Color(0xFFB63E50), Color(0xFF627322)
+)
+
 @Composable
 fun AppIconTile(model: UsageModel, pkg: String, size: Dp = 40.dp) {
-    var image by androidx.compose.runtime.remember(pkg) { androidx.compose.runtime.mutableStateOf(model.cachedIcon(pkg)) }
-    androidx.compose.runtime.LaunchedEffect(pkg) {
-        if (image == null) image = model.loadIcon(pkg)
+    var image by androidx.compose.runtime.remember(model, pkg) { androidx.compose.runtime.mutableStateOf(model.cachedIcon(pkg)) }
+    if (image == null && !model.isIconKnownMissing(pkg)) {
+        androidx.compose.runtime.LaunchedEffect(model, pkg) {
+            image = model.loadIcon(pkg)
+        }
     }
     val bitmap = image
     if (bitmap != null) {
@@ -727,17 +773,18 @@ fun AppIconTile(model: UsageModel, pkg: String, size: Dp = 40.dp) {
         )
     } else {
         val label = model.label(pkg)
+        val tileColor = initialTileColors[Math.floorMod(pkg.hashCode(), initialTileColors.size)]
         Box(
             Modifier
                 .size(size)
                 .clip(RoundedCornerShape(size * 0.25f))
-                .background(hindsightColors().accentSoft),
+                .background(tileColor),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 label.take(1),
                 style = MaterialTheme.typography.titleMedium,
-                color = hindsightColors().accent
+                color = Color.White
             )
         }
     }
@@ -792,7 +839,7 @@ fun RankedAppRow(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    RankingMeta(value, total, confirmed, inferred),
+                    remember(value, total, confirmed, inferred) { RankingMeta(value, total, confirmed, inferred) },
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.labelSmall,
                     color = c.textMuted,

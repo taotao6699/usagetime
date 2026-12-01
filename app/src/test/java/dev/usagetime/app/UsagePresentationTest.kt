@@ -16,6 +16,29 @@ import java.time.ZoneId
 class UsagePresentationTest {
     private val zone = ZoneId.of("Asia/Shanghai")
 
+    @Test fun zeroTotalsInCategoriesAndComparisonRequireCoverageOfEveryBucket() {
+        val idle = Bucket(0, 100, "1", 0, true, true)
+        val gap = Bucket(100, 200, "2", 0, false, false)
+        val partial = UsageReport(Window(0, 200), listOf(idle, gap), emptyList(), 100, false)
+        assertEquals("用时未定", partial.unavailableTotalLabel())
+        assertEquals("暂无可用记录", UsageReport(Window(100, 200), listOf(gap), emptyList(), 0, false).unavailableTotalLabel())
+        assertNull(UsageReport(Window(0, 100), listOf(idle), emptyList(), 100, true).unavailableTotalLabel())
+        assertNull(partial.copy(apps = listOf(AppTotal("sample", 10))).unavailableTotalLabel())
+    }
+
+    @Test fun trendLeavesFutureHoursBlankAndKeepsRecordedZero() {
+        val start = Dates.midnight(LocalDate.of(2026, 12, 1), zone)
+        val now = start + 19 * 3_600_000 + 600_000
+        val zero = Bucket(start, start + 3_600_000, "00:00", 0L, true, true)
+        val report = UsageReport(Window(start, now), listOf(zero), emptyList(), 3_600_000, false)
+        val shown = UsagePresentation.trendBuckets(report, Period.TODAY, now, zone)
+        assertEquals(listOf("00:00", "20:00", "21:00", "22:00", "23:00"), shown.map { it.label })
+        assertTrue(shown.first().available)
+        assertTrue(shown.drop(1).all { !it.available && it.start >= now })
+        assertEquals(report.buckets, UsagePresentation.trendBuckets(report, Period.DAYS7, now, zone))
+        assertEquals(report.buckets, UsagePresentation.trendBuckets(report, Period.TODAY, now + 86_400_000, zone))
+    }
+
     @Test fun latestUnavailableRangeExcludesUnrecordedEdgesAndObservedZero() {
         val buckets = (0L..6L).map { index ->
             val available = index == 4L

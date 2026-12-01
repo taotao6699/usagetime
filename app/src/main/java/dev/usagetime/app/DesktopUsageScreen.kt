@@ -147,7 +147,7 @@ internal fun DesktopUsageScreen(modifier: Modifier = Modifier) {
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 26.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = LocalPageBottomPadding.current),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
@@ -463,15 +463,15 @@ internal fun CompactDesktopCard(model: UsageModel) {
     val context = LocalContext.current
     var device by remember { mutableStateOf<DesktopDevice?>(null) }
     var day by remember { mutableStateOf<DesktopDay?>(null) }
-    LaunchedEffect(model.now, model.desktopRevision) {
-        val index = withContext(Dispatchers.IO) { DesktopSync.readIndex(context) }
-        val latest = index.latest()
-        device = latest
-        day = withContext(Dispatchers.IO) {
-            latest?.let { DesktopSync.readDay(context, it.id, LocalDate.now().toString()) }
+    val today = dev.usagetime.core.Dates.date(model.now, model.zone)
+    LaunchedEffect(today, model.desktopRevision) {
+        val (latest, todayUsage) = withContext(Dispatchers.IO) {
+            val cached = DesktopSync.readIndex(context).latest()
+            cached to cached?.let { DesktopSync.readDay(context, it.id, today.toString()) }
         }
+        device = latest
+        day = todayUsage
     }
-    val value = device ?: return
     HindsightCard(contentPadding = 16.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -490,7 +490,8 @@ internal fun CompactDesktopCard(model: UsageModel) {
             Column(Modifier.weight(1f)) {
                 Text("电脑用时", style = MaterialTheme.typography.titleSmall, color = hindsightColors().textStrong)
                 Text(
-                    value.name + " · 今天 " + (day?.let { durationText(it.recordedMillis) } ?: "尚未同步"),
+                    device?.let { it.name + " · 今天 " + (day?.let { entry -> durationText(entry.recordedMillis) } ?: "尚未同步") }
+                        ?: "独立统计 · 等待同步设备",
                     style = MaterialTheme.typography.labelSmall,
                     color = hindsightColors().textMuted
                 )

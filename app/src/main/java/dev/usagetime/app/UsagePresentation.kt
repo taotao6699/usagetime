@@ -1,21 +1,53 @@
 package dev.usagetime.app
 
 import dev.usagetime.core.AppTotal
+import dev.usagetime.core.Bucket
 import dev.usagetime.core.Dates
+import dev.usagetime.core.Grain
 import dev.usagetime.core.Period
+import dev.usagetime.core.Reports
 import dev.usagetime.core.UsageReport
 import dev.usagetime.core.Window
 import dev.usagetime.core.durationText
 import java.time.LocalDate
+import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 
+/** Read a zero total only when every elapsed bucket is known; a positive total is still useful with gaps. */
+internal fun UsageReport.unavailableTotalLabel(): String? {
+    if (total > 0 || (buckets.isNotEmpty() && buckets.all { it.complete })) return null
+    val observed = coveredMillis > 0 || buckets.any { it.available } || (quality?.provisional ?: 0L) > 0
+    return if (observed) "用时未定" else "暂无可用记录"
+}
+
 /** Pure presentation helpers shared across overview, apps, compare, and settings screens. */
 internal object UsagePresentation {
     private val sameYearDateFormatter = DateTimeFormatter.ofPattern("M月d日")
     private val crossYearDateFormatter = DateTimeFormatter.ofPattern("yyyy.M.d")
+    private val hourTick = DateTimeFormatter.ofPattern("HH:mm")
+    private val dayTick = DateTimeFormatter.ofPattern("M/d")
+
+    fun trendBuckets(report: UsageReport, period: Period, now: Long, zone: ZoneId): List<Bucket> {
+        if (report.window.end != now) return report.buckets
+        val today = Dates.date(now, zone)
+        val end = when (period) {
+            Period.TODAY -> Dates.midnight(today.plusDays(1), zone)
+            Period.WEEK -> Dates.fullWeek(today, zone).end
+            Period.MONTH -> Dates.fullMonth(today, zone).end
+            else -> return report.buckets
+        }
+        val hourly = period == Period.TODAY
+        val future = Reports.slots(Window(Dates.midnight(today, zone), end), zone, if (hourly) Grain.HOUR else Grain.DAY)
+            .filter { it.start >= now }
+        if (future.isEmpty()) return report.buckets
+        return report.buckets + future.map {
+            val label = Instant.ofEpochMilli(it.start).atZone(zone).format(if (hourly) hourTick else dayTick)
+            Bucket(it.start, it.end, label, 0L, complete = false, available = false)
+        }
+    }
 
     fun filterAndSortApps(
         apps: List<AppTotal>,

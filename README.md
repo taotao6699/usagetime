@@ -11,7 +11,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin%20%7C%20Compose%20%7C%20Room-7F52FF?style=flat-square)](#技术栈与从源码构建)
 [![License](https://img.shields.io/badge/License-GPL--3.0--only-blue?style=flat-square)](LICENSE)
 
-[下载最新正式版](https://github.com/vanvan-program/usagetime/releases/latest) · [0.4.24 更新说明](docs/RELEASE-0.4.24.md) · [历史更新记录](CHANGELOG.md) · [桌面同步说明](docs/SYNC.md) · [统计口径说明](docs/STATISTICS-0.3.11.md) · [数据库说明](docs/DATABASE-0.3.12.md) · [问题反馈](https://github.com/vanvan-program/usagetime/issues)
+[下载最新正式版](https://github.com/vanvan-program/usagetime/releases/latest) · [0.4.26 更新说明](docs/RELEASE-0.4.26.md) · [历史更新记录](CHANGELOG.md) · [桌面同步说明](docs/SYNC.md) · [统计口径说明](docs/STATISTICS-0.3.11.md) · [数据库说明](docs/DATABASE-0.3.12.md) · [问题反馈](https://github.com/vanvan-program/usagetime/issues)
 
 </div>
 
@@ -37,7 +37,7 @@
   - 至少保留最近 90 个完整自然日及今日的本机明细，同时长期保存每日双指标汇总；支持增量补记、失败重试及受保护的清理流程。
   - 支持本地 JSON / gzip 完整备份 v3（含长期汇总与可选应用分类，兼容 v1/v2）、CSV 导出、数据库恢复保护与隔离示例模式。
 - **应用内检查更新**：在「设置 → 关于用时记」手动检查 GitHub Releases，支持应用内下载与自动切换国内镜像源（自动 / 国内镜像优先 / 仅 GitHub）。
-- **自适应界面**：手机端采用低饱和薰衣草紫主题、描边卡片与悬浮底栏；宽屏设备自动切换侧边导航。
+- **自适应界面**　手机端采用浅紫主题、圆角描边卡片、固定周期顶栏和五项悬浮底栏。宽屏设备自动切换侧边导航。
 
 ## 统计口径说明
 
