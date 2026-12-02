@@ -1,5 +1,6 @@
 package dev.usagetime.app
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -47,7 +49,7 @@ private val timelinePalette = listOf(
     Color(0xFF468CF0), Color(0xFFED9B3A), Color(0xFF23A6A6), Color(0xFFB06CD6)
 )
 
-private const val MIN_VISIBLE_MILLIS = 15L * 60 * 1000
+private const val MIN_VISIBLE_MILLIS = 5L * 60 * 1000
 private const val MERGE_GAP_MILLIS = 10L * 60 * 1000
 
 private data class Block(val app: String, val start: Long, val end: Long, val active: Long, val count: Int)
@@ -111,7 +113,7 @@ internal fun TimelineScreen(model: UsageModel, onOpenReminders: () -> Unit) {
     val visible = remember(allBlocks, showAll) {
         if (showAll) allBlocks else allBlocks.filter { it.active >= MIN_VISIBLE_MILLIS }
     }
-    val hiddenCount = allBlocks.size - allBlocks.count { it.active >= MIN_VISIBLE_MILLIS }
+    val shortMillis = allBlocks.filter { it.active < MIN_VISIBLE_MILLIS }.sumOf { it.active }
     val total = allBlocks.sumOf { it.active }
     val dayTitle = when (day) {
         today -> "今天"
@@ -146,17 +148,60 @@ internal fun TimelineScreen(model: UsageModel, onOpenReminders: () -> Unit) {
             }
             DayArrow("›") { if (day < today) day = day.plusDays(1) }
         }
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("只看：", fontSize = 12.sp, color = colors.textMuted)
-            FilterChip("≥15 分钟", !showAll) { showAll = false }
-            Spacer(Modifier.width(8.dp))
-            FilterChip("全部", showAll) { showAll = true }
-        }
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 40.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            item(key = "donut") {
+                Column(
+                    Modifier.fillMaxWidth().background(colors.card, RoundedCornerShape(18.dp)).padding(16.dp)
+                ) {
+                    Text("应用占比", fontSize = 13.sp, color = colors.textMuted)
+                    Spacer(Modifier.height(6.dp))
+                    if (total <= 0L) {
+                        Text("这一天没有记录", fontSize = 13.sp, color = colors.textMuted)
+                    } else {
+                        DonutChart(
+                            values = shown.map { it.active } + listOfNotNull(otherTotal.takeIf { it > 0 }),
+                            segments = shown.indices.map { timelinePalette[it % timelinePalette.size] }
+                                .let { list -> if (otherTotal > 0) list + Color(0xFFC8C4DC) else list },
+                            total = total
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        val names = shown.map { it.app to it.active } +
+                            listOfNotNull(("其他" to otherTotal).takeIf { otherTotal > 0 })
+                        names.chunked(2).forEach { pair ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                                pair.forEach { entry ->
+                                    val index = names.indexOf(entry)
+                                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            Modifier.size(9.dp).background(
+                                                timelinePalette.getOrElse(index) { Color(0xFFC8C4DC) },
+                                                RoundedCornerShape(3.dp)
+                                            )
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(label(entry.first), fontSize = 13.sp, color = colors.textStrong,
+                                            modifier = Modifier.weight(1f), maxLines = 1)
+                                        Text(formatDuration(entry.second), fontSize = 12.sp, color = colors.textMuted)
+                                    }
+                                }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+            item(key = "filter") {
+                Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("只看：", fontSize = 12.sp, color = colors.textMuted)
+                    FilterChip("≥5 分钟", !showAll) { showAll = false }
+                    Spacer(Modifier.width(8.dp))
+                    FilterChip("全部", showAll) { showAll = true }
+                }
+            }
             if (!loaded) {
                 item { Text("正在读取…", fontSize = 13.sp, color = colors.textMuted, modifier = Modifier.padding(vertical = 20.dp)) }
             } else if (allBlocks.isEmpty()) {
@@ -180,7 +225,7 @@ internal fun TimelineScreen(model: UsageModel, onOpenReminders: () -> Unit) {
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    label(row.app) + if (row.count > 1) "  ×${row.count}" else "",
+                                    label(row.app),
                                     fontSize = 16.sp, color = colors.textStrong, maxLines = 1
                                 )
                                 Text(
@@ -192,22 +237,15 @@ internal fun TimelineScreen(model: UsageModel, onOpenReminders: () -> Unit) {
                         }
                     }
                 }
-                if (!showAll && hiddenCount > 0) {
-                    item {
-                        Box(
-                            Modifier.fillMaxWidth().background(colors.accent.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
-                                .clickable { showAll = true }.padding(vertical = 12.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("另有 $hiddenCount 段不足 15 分钟 · 点此查看", fontSize = 13.sp, color = colors.accent)
-                        }
-                    }
-                }
                 item {
-                    Text(
-                        "共 ${allBlocks.sumOf { it.count }} 次打开 · 合并为 ${allBlocks.size} 段 · 合计 ${formatDuration(total)}",
-                        fontSize = 12.sp, color = colors.textMuted, modifier = Modifier.padding(top = 4.dp)
-                    )
+                    Column(Modifier.padding(top = 2.dp)) {
+                        if (!showAll && shortMillis > 0L) {
+                            Text("另有短时使用 ${formatDuration(shortMillis)}（已计入合计）",
+                                fontSize = 12.sp, color = colors.textMuted)
+                        }
+                        Text("合计 ${formatDuration(total)} · 显示 ${visible.size} 段",
+                            fontSize = 12.sp, color = colors.textMuted, modifier = Modifier.padding(top = 2.dp))
+                    }
                 }
             }
         }
@@ -310,4 +348,34 @@ private fun DayPicker(selected: LocalDate, today: LocalDate, onDismiss: () -> Un
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("取消") } }
     )
+}
+
+@Composable
+private fun DonutChart(values: List<Long>, segments: List<Color>, total: Long) {
+    val palette = hindsightColors()
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(210.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(210.dp)) {
+                if (total <= 0L) return@Canvas
+                val stroke = 30f
+                var startAngle = -90f
+                values.forEachIndexed { index, value ->
+                    val sweep = if (index == values.lastIndex) 360f - (startAngle + 90f)
+                    else value.toFloat() / total.toFloat() * 360f
+                    if (sweep > 0f) {
+                        drawArc(
+                            color = segments.getOrElse(index) { Color(0xFFC8C4DC) },
+                            startAngle = startAngle, sweepAngle = sweep, useCenter = false,
+                            style = Stroke(width = stroke)
+                        )
+                    }
+                    startAngle += sweep
+                }
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("今日", fontSize = 12.sp, color = palette.textMuted)
+                Text(formatDuration(total), fontSize = 17.sp, color = palette.textStrong, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
 }
