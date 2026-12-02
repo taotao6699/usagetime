@@ -200,7 +200,6 @@ internal fun StatisticsScreen(
         if (r != null) {
             if (s.page == 1 && !s.detail) {
                 item(key = "apps-search") { SearchAndSort(model, r) }
-                item(key = "apps-treemap") { TreemapCard(model, r) }
                 if (apps.isEmpty()) {
                     item {
                         HindsightCard {
@@ -404,12 +403,6 @@ private fun SummaryCard(model: UsageModel, report: UsageReport, insights: Overvi
                 } else {
                     BigTimeValue(report.total, large = true, available = available)
                 }
-            }
-            Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable { model.navigate(4) }.padding(6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                CategoryDonut(categoryTotals, report.total, available, Modifier.size(64.dp),
-                    centerLabel = if (available) "${categoryTotals.size}类" else "—")
-                Text("查看分类", style = MaterialTheme.typography.labelSmall, color = colors.accentDeep)
             }
         }
     }
