@@ -81,7 +81,7 @@ private fun mergeSessions(rows: List<Interval>): List<Block> {
             out.add(Block(row.app, row.start, row.end, row.end - row.start, 1))
         }
     }
-    return out.sortedByDescending { it.start }
+    return out.sortedBy { it.start }
 }
 
 @Composable
@@ -110,8 +110,12 @@ internal fun TimelineScreen(model: UsageModel, onOpenReminders: () -> Unit) {
         model.store.cachedLabel(pkg) ?: pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
     }
     val allBlocks = remember(intervals) { mergeSessions(intervals) }
-    val visible = remember(allBlocks, showAll) {
-        if (showAll) allBlocks else allBlocks.filter { it.active >= MIN_VISIBLE_MILLIS }
+    // 今天倒序（最近的在上），历史日期正序（从早看到晚）
+    val orderedBlocks = remember(allBlocks, day, today) {
+        if (day == today) allBlocks.sortedByDescending { it.start } else allBlocks
+    }
+    val visible = remember(orderedBlocks, showAll) {
+        if (showAll) orderedBlocks else orderedBlocks.filter { it.active >= MIN_VISIBLE_MILLIS }
     }
     val shortMillis = allBlocks.filter { it.active < MIN_VISIBLE_MILLIS }.sumOf { it.active }
     val total = allBlocks.sumOf { it.active }
