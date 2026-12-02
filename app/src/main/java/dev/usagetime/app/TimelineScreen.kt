@@ -168,13 +168,13 @@ internal fun TimelineScreen(model: UsageModel, onOpenReminders: () -> Unit) {
                         Text("这一天没有记录", fontSize = 13.sp, color = colors.textMuted)
                     } else {
                         DonutChart(
-                            values = shown.map { it.active } + listOfNotNull(otherTotal.takeIf { it > 0 }),
+                            values = shown.map { it.second } + listOfNotNull(otherTotal.takeIf { it > 0 }),
                             segments = shown.indices.map { timelinePalette[it % timelinePalette.size] }
                                 .let { list -> if (otherTotal > 0) list + Color(0xFFC8C4DC) else list },
                             total = total
                         )
                         Spacer(Modifier.height(8.dp))
-                        val names = shown.map { it.app to it.active } +
+                        val names = shown.map { it.first to it.second } +
                             listOfNotNull(("其他" to otherTotal).takeIf { otherTotal > 0 })
                         names.chunked(2).forEach { pair ->
                             Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
