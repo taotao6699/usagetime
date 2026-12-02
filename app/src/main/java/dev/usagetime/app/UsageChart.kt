@@ -75,7 +75,7 @@ import kotlin.math.roundToInt
 private const val DETAILED_BUCKET_LIMIT = 32
 
 private val TOP_HOUR_STEPS = doubleArrayOf(
-    0.5, 1.0, 2.0, 4.0, 6.0, 8.0, 12.0, 18.0, 24.0,
+    0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 18.0, 24.0,
     48.0, 96.0, 192.0, 384.0, 768.0, 1536.0
 )
 
@@ -129,7 +129,7 @@ fun UsageChart(
 
     val (topHours, maxMs) = remember(left, right) {
         val maxValue = max(left.maxOfOrNull { it.millis } ?: 0L, right?.maxOfOrNull { it.millis } ?: 0L)
-        val maxHours = (maxValue / 3_600_000.0 * 1.12).coerceAtLeast(0.5)
+        val maxHours = (maxValue / 3_600_000.0 * 1.05).coerceAtLeast(0.5)
         val top = TOP_HOUR_STEPS.firstOrNull { it >= maxHours } ?: (ceil(maxHours / 100) * 100)
         top to (top * 3_600_000)
     }
