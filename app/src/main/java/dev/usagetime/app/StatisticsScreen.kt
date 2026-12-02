@@ -200,6 +200,7 @@ internal fun StatisticsScreen(
         if (r != null) {
             if (s.page == 1 && !s.detail) {
                 item(key = "apps-search") { SearchAndSort(model, r) }
+                item(key = "apps-treemap") { TreemapCard(model, r) }
                 if (apps.isEmpty()) {
                     item {
                         HindsightCard {
@@ -441,13 +442,19 @@ private fun UsageTrendCard(model: UsageModel, report: UsageReport, insights: Ove
     val c = hindsightColors()
     val s = model.selection
     val today = Dates.date(model.now, model.zone)
+    val is30 = s.period == Period.DAYS30
+    val mode = if (is30) s.trendMode.coerceIn(0, 2) else if (s.line) 1 else 0
     HindsightCard(contentPadding = 14.dp) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(if (s.detail) "单应用趋势" else "使用趋势", Modifier.weight(1f),
                 style = MaterialTheme.typography.titleMedium, color = c.textStrong)
             UnderlineTabs(
-                labels = listOf("柱状", "折线"), selected = if (s.line) 1 else 0,
-                onSelect = { index -> model.change { it.copy(line = index == 1) } }
+                labels = if (is30) listOf("热力", "柱状", "折线") else listOf("柱状", "折线"),
+                selected = mode,
+                onSelect = { index ->
+                    if (is30) model.change { it.copy(trendMode = index) }
+                    else model.change { it.copy(line = index == 1) }
+                }
             )
         }
         if (s.period == Period.ALL) {
@@ -470,7 +477,8 @@ private fun UsageTrendCard(model: UsageModel, report: UsageReport, insights: Ove
             val buckets=UsagePresentation.trendBuckets(report, s.period, model.now, model.zone)
             if(overview)uncheckedOverviewTrend(buckets,model.now) else OverviewTrend(buckets,emptyMap())
         }
-        UsageChart(trend.buckets, line = s.line, now = model.now, leftCaptions = trend.captions) {
+        if (is30 && mode == 0) HeatmapTrend(model, report) else
+        UsageChart(trend.buckets, line = if (is30) mode == 2 else s.line, now = model.now, leftCaptions = trend.captions) {
             StatusDot("本期使用", c.accent)
         }
         if (s.anchor < today && s.period != Period.ALL && s.period != Period.CUSTOM) {
