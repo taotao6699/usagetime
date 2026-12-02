@@ -11,7 +11,7 @@ data class Selection(
     val custom:Pair<LocalDate,LocalDate>?=null,val app:String?=null,val detail:Boolean=false,
     val grain:Grain=Grain.MONTH,val line:Boolean=false,val monthly:Boolean=false,
     val compareA:LocalDate=LocalDate.now(),val compareB:LocalDate=LocalDate.now().minusWeeks(1),
-    val same:Boolean=true,val compareApp:String?=null,val query:String="",val nameSort:Boolean=false,val metric:UsageMetric=UsageMetric.PRIMARY,val legacy:Boolean=false
+    val same:Boolean=true,val compareApp:String?=null,val query:String="",val nameSort:Boolean=false,val metric:UsageMetric=UsageMetric.PRIMARY,val legacy:Boolean=false,val trendMode:Int=2
 ){
     val isReportPage: Boolean get() = page in 0..2 || page == 4
 
