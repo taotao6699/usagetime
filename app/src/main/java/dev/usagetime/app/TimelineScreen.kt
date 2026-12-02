@@ -366,7 +366,7 @@ private fun DonutChart(values: List<Long>, segments: List<Color>, total: Long) {
         Box(Modifier.size(210.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(210.dp)) {
                 if (total <= 0L) return@Canvas
-                val stroke = 30f
+                val stroke = 44f
                 var startAngle = -90f
                 values.forEachIndexed { index, value ->
                     val sweep = if (index == values.lastIndex) 360f - (startAngle + 90f)
