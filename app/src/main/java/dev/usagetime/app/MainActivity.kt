@@ -289,8 +289,8 @@ fun UsageApp(model: UsageModel = viewModel(), widgetNavigation: WidgetNavigation
                 add(Triple(0, "总览", AppIcons.QueryStats))
                 add(Triple(1, "应用", AppIcons.Apps))
                 add(Triple(6, "时间轴", AppIcons.Schedule))
-                add(Triple(2, "对比", AppIcons.BarChart))
                 add(Triple(4, "分类", AppIcons.PieChart))
+                add(Triple(2, "对比", AppIcons.BarChart))
                 add(Triple(3, "设置", AppIcons.Settings))
             }
             Triple(entries.map { it.first }, entries.map { it.second }, entries.map { it.third })
