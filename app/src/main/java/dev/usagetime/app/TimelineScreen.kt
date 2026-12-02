@@ -115,6 +115,11 @@ internal fun TimelineScreen(model: UsageModel, onOpenReminders: () -> Unit) {
     }
     val shortMillis = allBlocks.filter { it.active < MIN_VISIBLE_MILLIS }.sumOf { it.active }
     val total = allBlocks.sumOf { it.active }
+    val byApp = allBlocks.groupBy { it.app }
+        .map { entry -> entry.key to entry.value.sumOf { it.active } }
+        .sortedByDescending { it.second }
+    val shown = byApp.take(5)
+    val otherTotal = byApp.drop(5).sumOf { it.second }
     val dayTitle = when (day) {
         today -> "今天"
         today.minusDays(1) -> "昨天"
