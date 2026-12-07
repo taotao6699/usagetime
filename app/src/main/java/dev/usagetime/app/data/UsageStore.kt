@@ -113,6 +113,8 @@ class UsageStore(private val context:Context,databaseName:String="usage-history.
     private data class ReportKey(val window:Window,val zone:String,val grain:Grain,val metric:UsageMetric?,val app:String?,val includeConfirmed:Boolean=true)
     private val reportCache=ReportCache<ReportKey>()
     data class ReportCacheStats(val hits:Long,val misses:Long,val evictions:Long,val invalidations:Long,val entries:Int,val estimatedBytes:Long)
+    suspend fun rawEvents(start:Long,end:Long):List<StoredEvent> = withContext(Dispatchers.IO){mutex.withLock{dual.events(start,end)}}
+
     suspend fun reportCacheStats()=withContext(Dispatchers.IO){mutex.withLock{
         ReportCacheStats(reportCache.hits,reportCache.misses,reportCache.evictions,reportCache.invalidations,reportCache.size,reportCache.weight)
     }}
