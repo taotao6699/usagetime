@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.usagetime.app.data.StoredEvent
 import dev.usagetime.core.Interval
 import dev.usagetime.core.Window
 import java.time.DayOfWeek
@@ -100,9 +101,11 @@ internal fun TimelineScreen(model: UsageModel, onOpenReminders: () -> Unit) {
         loaded = false
         val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
         val end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        intervals = runCatching { model.store.read(Window(start, end)).intervals }
-            .getOrDefault(emptyList())
-            .filter { it.end > it.start }
+        intervals = runCatching {
+            val events = model.store.rawEvents(start, end)
+            if (events.isNotEmpty()) sessionsFromEvents(events)
+            else model.store.read(Window(start, end)).intervals
+        }.getOrDefault(emptyList()).filter { it.end > it.start }
         loaded = true
     }
 
@@ -387,4 +390,27 @@ private fun DonutChart(values: List<Long>, segments: List<Color>, total: Long) {
             }
         }
     }
+}
+
+/** 把原始事件拼成“哪个应用从几点用到几点”。 */
+private fun sessionsFromEvents(events: List<StoredEvent>): List<Interval> {
+    val out = ArrayList<Interval>()
+    var currentApp: String? = null
+    var startAt = 0L
+    fun close(at: Long) {
+        val app = currentApp
+        if (app != null && at > startAt) out.add(Interval(app, startAt, at))
+        currentApp = null
+    }
+    events.forEach { event ->
+        val signal = event.signal
+        val app = event.app
+        when {
+            signal == "SCREEN_OFF" || signal == "LOCK" || signal == "SHUTDOWN" || signal == "NON_INTERACTIVE" -> close(event.time)
+            app.isBlank() || app == "dev.usagetime.app" || app == "android" -> close(event.time)
+            app != currentApp -> { close(event.time); currentApp = app; startAt = event.time }
+        }
+    }
+    close(events.lastOrNull()?.time ?: 0L)
+    return out.filter { it.end - it.start >= 15_000L }
 }
