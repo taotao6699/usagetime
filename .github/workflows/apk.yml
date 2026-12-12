@@ -22,10 +22,19 @@ jobs:
           packages: "platform-tools"
       - uses: gradle/actions/setup-gradle@v4
       - run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
-      - name: Build debug APK
-        run: sh gradlew :app:assembleDebug --console=plain --stacktrace
+      - name: Restore signing key from secret
+        run: |
+          echo "${{ secrets.USAGETIME_KEYSTORE_B64 }}" | base64 -d > "$RUNNER_TEMP/usagetime.jks"
+          test -s "$RUNNER_TEMP/usagetime.jks"
+      - name: Build release APK
+        env:
+          USAGETIME_KEYSTORE_PATH: ${{ runner.temp }}/usagetime.jks
+          USAGETIME_KEYSTORE_PASSWORD: ${{ secrets.USAGETIME_KEYSTORE_PASSWORD }}
+          USAGETIME_KEY_ALIAS: ${{ secrets.USAGETIME_KEY_ALIAS }}
+          USAGETIME_KEY_PASSWORD: ${{ secrets.USAGETIME_KEY_PASSWORD }}
+        run: sh gradlew :app:assembleRelease --console=plain --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: usagetime-apk
-          path: app/build/outputs/apk/**/*.apk
+          name: usagetime-release
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
