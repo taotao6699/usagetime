@@ -96,6 +96,7 @@ internal fun TimelineScreen(model: UsageModel, onOpenReminders: () -> Unit) {
     var showAll by remember { mutableStateOf(false) }
     var intervals by remember { mutableStateOf<List<Interval>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
+    var debug by remember { mutableStateOf("") }
 
     LaunchedEffect(day) {
         loaded = false
@@ -103,9 +104,13 @@ internal fun TimelineScreen(model: UsageModel, onOpenReminders: () -> Unit) {
         val end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
         intervals = runCatching {
             val events = model.store.rawEvents(start, end)
-            if (events.isNotEmpty()) sessionsFromEvents(events)
-            else model.store.read(Window(start, end)).intervals
-        }.getOrDefault(emptyList()).filter { it.end > it.start }
+            val fallback = model.store.read(Window(start, end)).intervals
+            debug = "事件 ${events.size} 条 · 区间 ${fallback.size} 条"
+            if (events.isNotEmpty()) sessionsFromEvents(events) else fallback
+        }.getOrElse {
+            debug = "读取失败：${it.message}"
+            emptyList()
+        }.filter { it.end > it.start }
         loaded = true
     }
 
@@ -222,6 +227,10 @@ internal fun TimelineScreen(model: UsageModel, onOpenReminders: () -> Unit) {
                         Text("这一天没有记录", fontSize = 15.sp, color = colors.textStrong)
                         Spacer(Modifier.height(6.dp))
                         Text("系统只保留约 7 天，更早的日期可能没有数据", fontSize = 12.sp, color = colors.textMuted)
+                        if (debug.isNotEmpty()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(debug, fontSize = 11.sp, color = colors.textMuted)
+                        }
                     }
                 }
             } else {
